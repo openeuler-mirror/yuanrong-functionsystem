@@ -188,6 +188,9 @@ Flags::Flags()
             "enable to redirect standard output of runtime separated. etc. {runtimeID}.out {runtimeID}.err", false);
     AddFlag(&Flags::runtimeDirectConnectionEnable_, "runtime_direct_connection_enable",
             "enable direct runtime connection will allocate a server port for runtime", false);
+    AddFlag(&Flags::conchSocketPath_, "conch_socket_path",
+            "unix socket path of the conchd control-plane API served by Conch sandbox backend",
+            "/var/run/conch/conchd.sock");
     AddFlag(&Flags::cleanStreamProducerEnable_, "enable_clean_stream_producer",
             "whether clean stream producer, default is true", true);
     AddOomFlags();

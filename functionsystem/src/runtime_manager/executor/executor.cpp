@@ -252,6 +252,7 @@ void Executor::SetRuntimeConfig(const Flags &flags)
     }
     config_.enableDisConvCallStack = flags.GetEnableDisConvCallStack();
     config_.runtimeDirectConnectionEnable = flags.GetRuntimeDirectConnectionEnable();
+    config_.conchSocketPath = flags.GetConchSocketPath();
     config_.runtimeHomeDir = flags.GetRuntimeHomeDir();
     config_.nodeJsEntryPath = flags.GetNodeJsEntryPath();
     config_.runtimeDsConnectTimeout = flags.GetRuntimeDsConnectTimeout();
