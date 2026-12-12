@@ -521,4 +521,46 @@ TEST(ServiceJsonRuntimeNormalizeTest, BootstrapRuntimeIsValidatedBeforeParseSucc
     EXPECT_TRUE(serviceInfos.IsNone());
 }
 
+TEST(ServiceJsonRuntimeNormalizeTest, Java17AndJava21RuntimeAreAccepted)
+{
+    for (const auto &runtime : { JAVA17_RUNTIME_VERSION, JAVA21_RUNTIME_VERSION }) {
+        nlohmann::json function = {
+            {"timeout", "900"},
+            {"cpu", "500"},
+            {"memory", "500"},
+            {"runtime", runtime}
+        };
+        nlohmann::json service = {
+            {"service", "defaultservice"},
+            {"kind", FAAS},
+            {"functions", {{"javafunc", function}}}
+        };
+
+        auto serviceInfos = GetServiceInfosFromJson(nlohmann::json::array({service}).dump());
+
+        ASSERT_TRUE(serviceInfos.IsSome()) << "runtime " << runtime << " should be accepted";
+        ASSERT_EQ(serviceInfos.Get().size(), 1U);
+        EXPECT_EQ(serviceInfos.Get()[0].functions.at("javafunc").runtime, runtime);
+    }
+}
+
+TEST(ServiceJsonRuntimeNormalizeTest, UnknownJavaRuntimeIsStillRejected)
+{
+    nlohmann::json function = {
+        {"timeout", "900"},
+        {"cpu", "500"},
+        {"memory", "500"},
+        {"runtime", "java8"}
+    };
+    nlohmann::json service = {
+        {"service", "defaultservice"},
+        {"kind", FAAS},
+        {"functions", {{"javafunc", function}}}
+    };
+
+    auto serviceInfos = GetServiceInfosFromJson(nlohmann::json::array({service}).dump());
+
+    EXPECT_TRUE(serviceInfos.IsNone());
+}
+
 } // namespace functionsystem::test
