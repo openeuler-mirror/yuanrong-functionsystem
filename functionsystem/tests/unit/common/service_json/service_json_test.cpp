@@ -709,4 +709,100 @@ TEST(ServiceJsonRuntimeCheckTest, MixedCaseJavaRuntimeIsNormalizedAndAccepted)
     }
 }
 
+TEST(ServiceJsonRuntimeCheckTest, CheckHookHandlerRegularizationSupportsJava17AndJava21)
+{
+    const std::vector<std::string> runtimes = { JAVA11_RUNTIME_VERSION, JAVA17_RUNTIME_VERSION,
+                                                JAVA21_RUNTIME_VERSION };
+    for (const auto &runtime : runtimes) {
+        EXPECT_TRUE(CheckHookHandlerRegularization("org.yuanrong.handler.CallHandler", runtime))
+            << "runtime: " << runtime;
+        EXPECT_TRUE(CheckHookHandlerRegularization("com.example.Handler::handle", runtime))
+            << "runtime: " << runtime;
+        EXPECT_TRUE(CheckHookHandlerRegularization("Handler", runtime)) << "runtime: " << runtime;
+        EXPECT_FALSE(CheckHookHandlerRegularization("my-handler.call", runtime)) << "runtime: " << runtime;
+        EXPECT_FALSE(CheckHookHandlerRegularization("com.example.", runtime)) << "runtime: " << runtime;
+        EXPECT_FALSE(CheckHookHandlerRegularization("com.example.1Handler", runtime)) << "runtime: " << runtime;
+        EXPECT_FALSE(CheckHookHandlerRegularization("com." + std::string(25, 'a'), runtime))
+            << "runtime: " << runtime;
+        EXPECT_FALSE(CheckHookHandlerRegularization(std::string(JAVA_HANDLER_MAX_LENGTH + 1, 'a'), runtime))
+            << "runtime: " << runtime;
+    }
+    EXPECT_FALSE(CheckHookHandlerRegularization("com.example.CallHandler", "java22"));
+}
+
+TEST(ServiceJsonRuntimeCheckTest, CheckHookHandlerAcceptsJava17AndJava21)
+{
+    for (const auto &runtime : { JAVA17_RUNTIME_VERSION, JAVA21_RUNTIME_VERSION }) {
+        FunctionHookHandlerConfig config;
+        config.callHandler = "com.example.CallHandler";
+        config.initHandler = "com.example.InitHandler";
+        EXPECT_TRUE(CheckHookHandler(config, runtime)) << "runtime: " << runtime;
+
+        FunctionHookHandlerConfig invalidConfig;
+        invalidConfig.callHandler = "com.example.";
+        EXPECT_FALSE(CheckHookHandler(invalidConfig, runtime)) << "runtime: " << runtime;
+    }
+}
+
+TEST(ServiceJsonRuntimeCheckTest, CheckFunctionConfigWithHookHandlerAcceptsJava17AndJava21)
+{
+    for (const auto &runtime : { JAVA17_RUNTIME_VERSION, JAVA21_RUNTIME_VERSION }) {
+        FunctionConfig config;
+        config.runtime = runtime;
+        config.cpu = 500;
+        config.memory = 500;
+        config.handler = "handler.myhandler";
+        config.functionHookHandlerConfig.initHandler = "com.example.InitHandler";
+        config.functionHookHandlerConfig.callHandler = "com.example.CallHandler";
+        EXPECT_TRUE(CheckFunctionConfig(config)) << "runtime: " << runtime;
+        EXPECT_TRUE(CheckFunction("javafunc", config)) << "runtime: " << runtime;
+    }
+}
+
+TEST(ServiceJsonRuntimeCheckTest, ServiceWithExplicitHookHandlerAcceptsJava17AndJava21)
+{
+    for (const auto &runtime : { JAVA17_RUNTIME_VERSION, JAVA21_RUNTIME_VERSION }) {
+        nlohmann::json function = {
+            {"timeout", "900"},
+            {"cpu", "500"},
+            {"memory", "500"},
+            {"runtime", runtime},
+            {"initHandler", "com.example.InitHandler"},
+            {"callHandler", "com.example.CallHandler"}
+        };
+        nlohmann::json service = {
+            {"service", "defaultservice"},
+            {"kind", YR_LIB},
+            {"functions", {{"javafunc", function}}}
+        };
+
+        auto serviceInfos = GetServiceInfosFromJson(nlohmann::json::array({service}).dump());
+
+        ASSERT_TRUE(serviceInfos.IsSome()) << "runtime: " << runtime;
+        ASSERT_EQ(serviceInfos.Get().size(), 1U);
+        const auto &parsed = serviceInfos.Get()[0].functions.at("javafunc");
+        EXPECT_EQ(parsed.runtime, runtime);
+        EXPECT_EQ(parsed.functionHookHandlerConfig.initHandler, "com.example.InitHandler");
+        EXPECT_EQ(parsed.functionHookHandlerConfig.callHandler, "com.example.CallHandler");
+    }
+}
+
+TEST(ServiceJsonRuntimeCheckTest, ServiceWithInvalidHookHandlerForJava21IsRejected)
+{
+    nlohmann::json function = {
+        {"timeout", "900"},
+        {"cpu", "500"},
+        {"memory", "500"},
+        {"runtime", JAVA21_RUNTIME_VERSION},
+        {"callHandler", "com.example."}
+    };
+    nlohmann::json service = {
+        {"service", "defaultservice"},
+        {"kind", YR_LIB},
+        {"functions", {{"javafunc", function}}}
+    };
+
+    EXPECT_TRUE(GetServiceInfosFromJson(nlohmann::json::array({service}).dump()).IsNone());
+}
+
 } // namespace functionsystem::test
