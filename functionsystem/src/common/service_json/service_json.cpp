@@ -352,8 +352,9 @@ bool CheckHookHandler(const FunctionHookHandlerConfig &functionHookHandlerConfig
     if (handlerMap.size() == 0) {
         return true;
     }
-    if (handlerMap.find(CHECK_POINT_HANDLER) != handlerMap.end() &&
-        handlerMap.find(RECOVER_HANDLER) != handlerMap.end()) {
+    bool hasCheckpoint = handlerMap.find(CHECK_POINT_HANDLER) != handlerMap.end();
+    bool hasRecover = handlerMap.find(RECOVER_HANDLER) != handlerMap.end();
+    if (hasCheckpoint != hasRecover) {
         YRLOG_ERROR("(funcMeta)checkpoint and recover must exist at the same time");
         return false;
     }

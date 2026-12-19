@@ -20,6 +20,12 @@ namespace functionsystem::service_json {
 
 const std::string YR_LIB_HANDLER = "fusion_computation_handler.fusion_computation_handler";
 
+static bool IsJavaRuntime(const std::string &runtime)
+{
+    return runtime == JAVA_RUNTIME_VERSION || runtime == JAVA11_RUNTIME_VERSION ||
+           runtime == JAVA17_RUNTIME_VERSION || runtime == JAVA21_RUNTIME_VERSION;
+}
+
 std::map<std::string, int> YrLibBuilder::ExtendedTimeout(const FunctionConfig &)
 {
     return {};
@@ -36,7 +42,7 @@ std::string YrLibBuilder::Handler()
 std::map<std::string, std::string> YrLibBuilder::HookHandler(const FunctionConfig &functionConfig)
 {
     std::map<std::string, std::string> hookHandler;
-    if (functionConfig.runtime == JAVA_RUNTIME_VERSION || functionConfig.runtime == JAVA11_RUNTIME_VERSION) {
+    if (IsJavaRuntime(functionConfig.runtime)) {
         hookHandler = { { INIT_HANDLER, "org.yuanrong.handler.InitHandler" },
                         { CALL_HANDLER, "org.yuanrong.handler.CallHandler" },
                         { CHECK_POINT_HANDLER,

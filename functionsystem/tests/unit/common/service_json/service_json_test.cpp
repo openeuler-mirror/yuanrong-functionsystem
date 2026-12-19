@@ -805,4 +805,97 @@ TEST(ServiceJsonRuntimeCheckTest, ServiceWithInvalidHookHandlerForJava21IsReject
     EXPECT_TRUE(GetServiceInfosFromJson(nlohmann::json::array({service}).dump()).IsNone());
 }
 
+TEST(ServiceJsonRuntimeCheckTest, CheckHookHandlerRequiresCheckpointAndRecoverTogether)
+{
+    for (const auto &runtime : { JAVA17_RUNTIME_VERSION, JAVA21_RUNTIME_VERSION }) {
+        FunctionHookHandlerConfig both;
+        both.checkpointHandler = "com.example.CheckpointHandler";
+        both.recoverHandler = "com.example.RecoverHandler";
+        EXPECT_TRUE(CheckHookHandler(both, runtime)) << "runtime: " << runtime;
+
+        FunctionHookHandlerConfig checkpointOnly;
+        checkpointOnly.checkpointHandler = "com.example.CheckpointHandler";
+        EXPECT_FALSE(CheckHookHandler(checkpointOnly, runtime)) << "runtime: " << runtime;
+
+        FunctionHookHandlerConfig recoverOnly;
+        recoverOnly.recoverHandler = "com.example.RecoverHandler";
+        EXPECT_FALSE(CheckHookHandler(recoverOnly, runtime)) << "runtime: " << runtime;
+
+        FunctionHookHandlerConfig neither;
+        neither.callHandler = "com.example.CallHandler";
+        EXPECT_TRUE(CheckHookHandler(neither, runtime)) << "runtime: " << runtime;
+    }
+}
+
+TEST(ServiceJsonRuntimeCheckTest, CheckHookHandlerRejectsMismatchedCheckpointAndRecoverForJava17)
+{
+    nlohmann::json checkpointOnly = {
+        {"timeout", "900"},
+        {"cpu", "500"},
+        {"memory", "500"},
+        {"runtime", JAVA17_RUNTIME_VERSION},
+        {"checkpointHandler", "com.example.CheckpointHandler"}
+    };
+    nlohmann::json invalidService = {
+        {"service", "defaultservice"},
+        {"kind", YR_LIB},
+        {"functions", {{"javafunc", checkpointOnly}}}
+    };
+    EXPECT_TRUE(GetServiceInfosFromJson(nlohmann::json::array({invalidService}).dump()).IsNone());
+
+    nlohmann::json both = checkpointOnly;
+    both["recoverHandler"] = "com.example.RecoverHandler";
+    nlohmann::json validService = {
+        {"service", "defaultservice"},
+        {"kind", YR_LIB},
+        {"functions", {{"javafunc", both}}}
+    };
+    EXPECT_TRUE(GetServiceInfosFromJson(nlohmann::json::array({validService}).dump()).IsSome());
+}
+
+TEST(ServiceJsonRuntimeCheckTest, Java17AndJava21UseJavaDefaultHookHandler)
+{
+    for (const auto &runtime : { JAVA17_RUNTIME_VERSION, JAVA21_RUNTIME_VERSION }) {
+        auto builder = GetBuilder(YR_LIB, runtime);
+        ASSERT_NE(builder, nullptr) << "runtime: " << runtime;
+        FunctionConfig config;
+        config.runtime = runtime;
+        auto hookHandler = builder->HookHandler(config);
+        ASSERT_EQ(hookHandler.size(), 6U) << "runtime: " << runtime;
+        EXPECT_EQ(hookHandler.at(INIT_HANDLER), "org.yuanrong.handler.InitHandler") << "runtime: " << runtime;
+        EXPECT_EQ(hookHandler.at(CALL_HANDLER), "org.yuanrong.handler.CallHandler") << "runtime: " << runtime;
+        EXPECT_EQ(hookHandler.at(CHECK_POINT_HANDLER), "org.yuanrong.handler.CheckPointHandler")
+            << "runtime: " << runtime;
+        EXPECT_EQ(hookHandler.at(RECOVER_HANDLER), "org.yuanrong.handler.RecoverHandler") << "runtime: " << runtime;
+        EXPECT_EQ(hookHandler.at(SHUTDOWN_HANDLER), "org.yuanrong.handler.ShutdownHandler") << "runtime: " << runtime;
+        EXPECT_EQ(hookHandler.at(SIGNAL_HANDLER), "org.yuanrong.handler.SignalHandler") << "runtime: " << runtime;
+    }
+}
+
+TEST(ServiceJsonRuntimeCheckTest, ServiceDefaultHookHandlerForJava17AndJava21UsesJavaHandlers)
+{
+    for (const auto &runtime : { JAVA17_RUNTIME_VERSION, JAVA21_RUNTIME_VERSION }) {
+        nlohmann::json function = {
+            {"timeout", "900"},
+            {"cpu", "500"},
+            {"memory", "500"},
+            {"runtime", runtime}
+        };
+        nlohmann::json service = {
+            {"service", "defaultservice"},
+            {"kind", YR_LIB},
+            {"functions", {{"javafunc", function}}}
+        };
+        auto serviceInfos = GetServiceInfosFromJson(nlohmann::json::array({service}).dump());
+        ASSERT_TRUE(serviceInfos.IsSome()) << "runtime: " << runtime;
+        auto metas = ConvertFunctionMeta(serviceInfos.Get(), "/home/sn");
+        ASSERT_TRUE(metas.IsSome()) << "runtime: " << runtime;
+        ASSERT_EQ(metas.Get().size(), 1U);
+        const auto &hookHandler = metas.Get()[0].funcMetaData.hookHandler;
+        ASSERT_EQ(hookHandler.size(), 6U) << "runtime: " << runtime;
+        EXPECT_EQ(hookHandler.at(INIT_HANDLER), "org.yuanrong.handler.InitHandler") << "runtime: " << runtime;
+        EXPECT_EQ(hookHandler.at(CALL_HANDLER), "org.yuanrong.handler.CallHandler") << "runtime: " << runtime;
+    }
+}
+
 } // namespace functionsystem::test
