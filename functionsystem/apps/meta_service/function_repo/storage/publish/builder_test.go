@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"meta_service/function_repo/server"
+	"meta_service/function_repo/utils/constants"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -34,29 +35,39 @@ func genTenantInfo(productID string) server.TenantInfo {
 
 func TestBuildFunctionRegisterKey(t *testing.T) {
 	info := genTenantInfo("")
-	key := BuildFunctionRegisterKey(info, "a", "", "faas")
+	key := BuildFunctionRegisterKey(info, "a", "", constants.Faas)
 	assert.Equal(t, "/sn/functions/business/a/tenant/a/function/a/version/", key)
-	key = BuildFunctionRegisterKey(info, "a", "", "yrlib")
+	key = BuildFunctionRegisterKey(info, "a", "", constants.Yrlib)
 	assert.Equal(t, "/yr/functions/business/a/tenant/a/function/a/version/", key)
-	key = BuildFunctionRegisterKey(info, "a", "", "agent")
+	key = BuildFunctionRegisterKey(info, "a", "", constants.Actor)
+	assert.Equal(t, "/yr/functions/business/a/tenant/a/function/a/version/", key)
+	key = BuildFunctionRegisterKey(info, "a", "", constants.Agent)
 	assert.Equal(t, "/sn/functions/business/a/tenant/a/function/a/version/", key)
+}
+
+func TestBuildFunctionRegisterKeyWithActorKindVersion(t *testing.T) {
+	info := genTenantInfo("a")
+	key := BuildFunctionRegisterKey(info, "actorfunc", "v1", constants.Actor)
+	assert.Equal(t, "/yr/functions/business/a/tenant/a@a/function/actorfunc/version/v1", key)
+	key = BuildFunctionRegisterKey(info, "yrlibfunc", "v1", constants.Yrlib)
+	assert.Equal(t, "/yr/functions/business/a/tenant/a@a/function/yrlibfunc/version/v1", key)
 }
 
 func TestBuildFunctionRegisterKeyWithProductID(t *testing.T) {
 	info := genTenantInfo("a")
-	key := BuildFunctionRegisterKey(info, "a", "", "faas")
+	key := BuildFunctionRegisterKey(info, "a", "", constants.Faas)
 	assert.Equal(t, "/sn/functions/business/a/tenant/a@a/function/a/version/", key)
 }
 
 func TestBuildFunctionRegisterKeyWithVersion(t *testing.T) {
 	info := genTenantInfo("")
-	key := BuildFunctionRegisterKey(info, "a", "a", "faas")
+	key := BuildFunctionRegisterKey(info, "a", "a", constants.Faas)
 	assert.Equal(t, "/sn/functions/business/a/tenant/a/function/a/version/a", key)
 }
 
 func TestBuildFunctionRegisterKeyWithoutName(t *testing.T) {
 	info := genTenantInfo("")
-	key := BuildFunctionRegisterKey(info, "", "a", "faas")
+	key := BuildFunctionRegisterKey(info, "", "a", constants.Faas)
 	assert.Equal(t, "/sn/functions/business/a/tenant/a/function/", key)
 }
 

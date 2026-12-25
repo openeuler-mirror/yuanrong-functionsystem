@@ -46,15 +46,15 @@ TEST_F(DISABLED_ServiceJsonTest, ParseCodePathTest)
 
 TEST_F(DISABLED_ServiceJsonTest, ExtendedTimeoutTest)
 {
-    YrLibBuilder yrLibBuilder("test");
+    ActorBuilder actorBuilder("test");
     FunctionConfig functionConfig;
-    EXPECT_TRUE(yrLibBuilder.ExtendedTimeout(functionConfig).empty());
-    EXPECT_EQ(yrLibBuilder.Handler(), "fusion_computation_handler.fusion_computation_handler");
+    EXPECT_TRUE(actorBuilder.ExtendedTimeout(functionConfig).empty());
+    EXPECT_EQ(actorBuilder.Handler(), "fusion_computation_handler.fusion_computation_handler");
 
-    std::string ret = yrLibBuilder.GetDefaultHandler("", "yrlib_handler.call");
+    std::string ret = actorBuilder.GetDefaultHandler("", "yrlib_handler.call");
     EXPECT_EQ(ret, "yrlib_handler.call");
 
-    std::string ret1 = yrLibBuilder.GetDefaultHandler("yrlib_handler.init", "yrlib_handler.call");
+    std::string ret1 = actorBuilder.GetDefaultHandler("yrlib_handler.init", "yrlib_handler.call");
     EXPECT_EQ(ret1, "yrlib_handler.init");
 
     ServiceInfo serviceInfo;
@@ -492,7 +492,7 @@ TEST(ServiceJsonRuntimeNormalizeTest, BootstrapPreservesPosixCustomRuntime)
     };
     nlohmann::json service = {
         {"service", "defaultservice"},
-        {"kind", "yrlib"},
+        {"kind", ACTOR},
         {"functions", {{"rrt", function}}}
     };
 
@@ -514,7 +514,7 @@ TEST(ServiceJsonRuntimeNormalizeTest, BootstrapRuntimeIsValidatedBeforeParseSucc
     };
     nlohmann::json service = {
         {"service", "defaultservice"},
-        {"kind", "yrlib"},
+        {"kind", ACTOR},
         {"functions", {{"rrt", function}}}
     };
 
@@ -896,6 +896,328 @@ TEST(ServiceJsonRuntimeCheckTest, ServiceDefaultHookHandlerForJava17AndJava21Use
         EXPECT_EQ(hookHandler.at(INIT_HANDLER), "org.yuanrong.handler.InitHandler") << "runtime: " << runtime;
         EXPECT_EQ(hookHandler.at(CALL_HANDLER), "org.yuanrong.handler.CallHandler") << "runtime: " << runtime;
     }
+}
+
+TEST(ServiceJsonKindTest, ActorKindIsAcceptedAndBehavesLikeYrlib)
+{
+    nlohmann::json function = {
+        {"timeout", "900"},
+        {"cpu", "500"},
+        {"memory", "500"},
+        {"runtime", PYTHON_RUNTIME_VERSION}
+    };
+    nlohmann::json service = {
+        {"service", "defaultservice"},
+        {"kind", ACTOR},
+        {"functions", {{"actorfunc", function}}}
+    };
+
+    auto serviceInfos = GetServiceInfosFromJson(nlohmann::json::array({service}).dump());
+
+    ASSERT_TRUE(serviceInfos.IsSome());
+    ASSERT_EQ(serviceInfos.Get().size(), 1U);
+    EXPECT_EQ(serviceInfos.Get()[0].kind, ACTOR);
+
+    auto actorBuilder = std::dynamic_pointer_cast<ActorBuilder>(GetBuilder(ACTOR, PYTHON_RUNTIME_VERSION));
+    auto legacyActorBuilder = std::dynamic_pointer_cast<ActorBuilder>(GetBuilder(YR_LIB, PYTHON_RUNTIME_VERSION));
+    ASSERT_NE(actorBuilder, nullptr);
+    ASSERT_NE(legacyActorBuilder, nullptr);
+    EXPECT_EQ(actorBuilder->Handler(), legacyActorBuilder->Handler());
+
+    FunctionConfig functionConfig;
+    functionConfig.runtime = PYTHON_RUNTIME_VERSION;
+    functionConfig.functionHookHandlerConfig.callHandler = "custom_call";
+    EXPECT_EQ(actorBuilder->HookHandler(functionConfig), legacyActorBuilder->HookHandler(functionConfig));
+    EXPECT_EQ(actorBuilder->ExtendedHandler(functionConfig), legacyActorBuilder->ExtendedHandler(functionConfig));
+    EXPECT_EQ(actorBuilder->ExtendedTimeout(functionConfig), legacyActorBuilder->ExtendedTimeout(functionConfig));
+}
+
+TEST(ServiceJsonKindTest, CheckKindAcceptsActorAndLegacyYrlib)
+{
+    EXPECT_TRUE(CheckKind(ACTOR));
+    EXPECT_TRUE(CheckKind(YR_LIB));
+    EXPECT_TRUE(CheckKind(FAAS));
+    EXPECT_TRUE(CheckKind(CUSTOM));
+    EXPECT_TRUE(CheckKind(POSIX_RUNTIME_CUSTOM));
+    EXPECT_FALSE(CheckKind(""));
+    EXPECT_FALSE(CheckKind("Actor"));
+    EXPECT_FALSE(CheckKind("actor "));
+    EXPECT_FALSE(CheckKind("unknown_kind"));
+}
+
+TEST(ServiceJsonKindTest, NormalizeKindMapsLegacyYrlibToActor)
+{
+    EXPECT_EQ(NormalizeKind(YR_LIB), ACTOR);
+    EXPECT_EQ(NormalizeKind(ACTOR), ACTOR);
+    EXPECT_EQ(NormalizeKind(FAAS), FAAS);
+    EXPECT_EQ(NormalizeKind(CUSTOM), CUSTOM);
+    EXPECT_EQ(NormalizeKind("unknown_kind"), "unknown_kind");
+    EXPECT_EQ(NormalizeKind(""), "");
+}
+
+TEST(ServiceJsonKindTest, ActorAndLegacyYrlibBuildersAreActorBuilder)
+{
+    for (const auto &kind : { ACTOR, YR_LIB }) {
+        auto builder = GetBuilder(kind, JAVA17_RUNTIME_VERSION);
+        ASSERT_NE(builder, nullptr) << kind;
+        auto actorBuilder = std::dynamic_pointer_cast<ActorBuilder>(builder);
+        ASSERT_NE(actorBuilder, nullptr) << kind;
+        EXPECT_EQ(actorBuilder->Handler(), "fusion_computation_handler.fusion_computation_handler") << kind;
+    }
+}
+
+TEST(ServiceJsonKindTest, CheckServiceInfoAcceptsActorKind)
+{
+    service_json::ServiceInfo serviceInfo;
+    serviceInfo.service = "defaultservice";
+    serviceInfo.kind = ACTOR;
+    EXPECT_TRUE(CheckServiceInfo(serviceInfo));
+
+    serviceInfo.service = "InvalidService";
+    EXPECT_FALSE(CheckServiceInfo(serviceInfo));
+
+    serviceInfo.service = "defaultservice";
+    serviceInfo.kind = "unknown_kind";
+    EXPECT_FALSE(CheckServiceInfo(serviceInfo));
+}
+
+TEST(ServiceJsonKindTest, GetBuilderReturnsNullForUnsupportedKind)
+{
+    EXPECT_TRUE(GetBuilder("", PYTHON_RUNTIME_VERSION) == nullptr);
+    EXPECT_TRUE(GetBuilder("unknown_kind", PYTHON_RUNTIME_VERSION) == nullptr);
+    EXPECT_TRUE(GetBuilder("Actor", PYTHON_RUNTIME_VERSION) == nullptr);
+    EXPECT_TRUE(GetBuilder("ACTOR", PYTHON_RUNTIME_VERSION) == nullptr);
+}
+
+TEST(ServiceJsonKindTest, ActorKindMatchesYrlibForAllRuntimes)
+{
+    const std::vector<std::string> runtimes = {
+        CPP_RUNTIME_VERSION,      JAVA_RUNTIME_VERSION,     JAVA11_RUNTIME_VERSION,
+        PYTHON_RUNTIME_VERSION,   PYTHON38_RUNTIME_VERSION, PYTHON311_RUNTIME_VERSION,
+        GO_RUNTIME_VERSION,       RUST_RUNTIME_VERSION
+    };
+    for (const auto &runtime : runtimes) {
+        auto actorBuilder = std::dynamic_pointer_cast<ActorBuilder>(GetBuilder(ACTOR, runtime));
+        auto legacyActorBuilder = std::dynamic_pointer_cast<ActorBuilder>(GetBuilder(YR_LIB, runtime));
+        ASSERT_NE(actorBuilder, nullptr) << runtime;
+        ASSERT_NE(legacyActorBuilder, nullptr) << runtime;
+        EXPECT_EQ(actorBuilder->Handler(), legacyActorBuilder->Handler()) << runtime;
+
+        FunctionConfig defaultConfig;
+        defaultConfig.runtime = runtime;
+        EXPECT_EQ(actorBuilder->HookHandler(defaultConfig), legacyActorBuilder->HookHandler(defaultConfig))
+            << runtime;
+        EXPECT_EQ(actorBuilder->ExtendedHandler(defaultConfig), legacyActorBuilder->ExtendedHandler(defaultConfig))
+            << runtime;
+        EXPECT_EQ(actorBuilder->ExtendedTimeout(defaultConfig), legacyActorBuilder->ExtendedTimeout(defaultConfig))
+            << runtime;
+
+        FunctionConfig customConfig;
+        customConfig.runtime = runtime;
+        customConfig.functionHookHandlerConfig.initHandler = "custom.init";
+        customConfig.functionHookHandlerConfig.callHandler = "custom.call";
+        customConfig.functionHookHandlerConfig.checkpointHandler = "custom.checkpoint";
+        customConfig.functionHookHandlerConfig.recoverHandler = "custom.recover";
+        customConfig.functionHookHandlerConfig.shutdownHandler = "custom.shutdown";
+        customConfig.functionHookHandlerConfig.signalHandler = "custom.signal";
+        customConfig.functionHookHandlerConfig.healthHandler = "custom.health";
+        EXPECT_EQ(actorBuilder->HookHandler(customConfig), legacyActorBuilder->HookHandler(customConfig))
+            << runtime;
+    }
+}
+
+TEST(ServiceJsonKindTest, ActorBuilderHandlerAndHookHandler)
+{
+    auto cppBuilder = GetBuilder(ACTOR, CPP_RUNTIME_VERSION);
+    ASSERT_NE(cppBuilder, nullptr);
+    EXPECT_EQ(cppBuilder->Handler(), "");
+
+    FunctionConfig cppConfig;
+    cppConfig.runtime = CPP_RUNTIME_VERSION;
+    EXPECT_TRUE(cppBuilder->HookHandler(cppConfig).empty());
+
+    cppConfig.functionHookHandlerConfig.callHandler = "custom.call";
+    auto cppHookHandler = cppBuilder->HookHandler(cppConfig);
+    ASSERT_EQ(cppHookHandler.size(), 1U);
+    EXPECT_EQ(cppHookHandler.at(CALL_HANDLER), "custom.call");
+
+    auto pythonBuilder = GetBuilder(ACTOR, PYTHON38_RUNTIME_VERSION);
+    ASSERT_NE(pythonBuilder, nullptr);
+    EXPECT_EQ(pythonBuilder->Handler(), "fusion_computation_handler.fusion_computation_handler");
+
+    FunctionConfig pythonConfig;
+    pythonConfig.runtime = PYTHON38_RUNTIME_VERSION;
+    auto pythonHookHandler = pythonBuilder->HookHandler(pythonConfig);
+    EXPECT_EQ(pythonHookHandler.size(), 7U);
+    EXPECT_EQ(pythonHookHandler.at(INIT_HANDLER), "yrlib_handler.init");
+    EXPECT_EQ(pythonHookHandler.at(CALL_HANDLER), "yrlib_handler.call");
+    EXPECT_EQ(pythonHookHandler.at(CHECK_POINT_HANDLER), "yrlib_handler.checkpoint");
+    EXPECT_EQ(pythonHookHandler.at(RECOVER_HANDLER), "yrlib_handler.recover");
+    EXPECT_EQ(pythonHookHandler.at(SHUTDOWN_HANDLER), "yrlib_handler.shutdown");
+    EXPECT_EQ(pythonHookHandler.at(SIGNAL_HANDLER), "yrlib_handler.signal");
+    EXPECT_EQ(pythonHookHandler.at(HEALTH_HANDLER), "yrlib_handler.health");
+
+    pythonConfig.functionHookHandlerConfig.callHandler = "custom.call";
+    auto customPythonHookHandler = pythonBuilder->HookHandler(pythonConfig);
+    EXPECT_EQ(customPythonHookHandler.at(CALL_HANDLER), "custom.call");
+    EXPECT_EQ(customPythonHookHandler.at(INIT_HANDLER), "yrlib_handler.init");
+
+    auto javaBuilder = GetBuilder(ACTOR, JAVA_RUNTIME_VERSION);
+    ASSERT_NE(javaBuilder, nullptr);
+    EXPECT_EQ(javaBuilder->Handler(), "fusion_computation_handler.fusion_computation_handler");
+
+    FunctionConfig javaConfig;
+    javaConfig.runtime = JAVA_RUNTIME_VERSION;
+    auto javaHookHandler = javaBuilder->HookHandler(javaConfig);
+    EXPECT_EQ(javaHookHandler.size(), 6U);
+    EXPECT_EQ(javaHookHandler.at(INIT_HANDLER), "org.yuanrong.handler.InitHandler");
+    EXPECT_EQ(javaHookHandler.at(CALL_HANDLER), "org.yuanrong.handler.CallHandler");
+    EXPECT_EQ(javaHookHandler.at(CHECK_POINT_HANDLER), "org.yuanrong.handler.CheckPointHandler");
+    EXPECT_EQ(javaHookHandler.at(RECOVER_HANDLER), "org.yuanrong.handler.RecoverHandler");
+    EXPECT_EQ(javaHookHandler.at(SHUTDOWN_HANDLER), "org.yuanrong.handler.ShutdownHandler");
+    EXPECT_EQ(javaHookHandler.at(SIGNAL_HANDLER), "org.yuanrong.handler.SignalHandler");
+
+    // Java hook handlers are fixed org.yuanrong.handler.* classes, matching Go ActorBuilder.HookHandler.
+    FunctionConfig javaCustomConfig;
+    javaCustomConfig.runtime = JAVA_RUNTIME_VERSION;
+    javaCustomConfig.functionHookHandlerConfig.callHandler = "custom.call";
+    EXPECT_EQ(javaBuilder->HookHandler(javaCustomConfig), javaHookHandler);
+
+    auto java11Builder = GetBuilder(ACTOR, JAVA11_RUNTIME_VERSION);
+    ASSERT_NE(java11Builder, nullptr);
+    FunctionConfig java11Config;
+    java11Config.runtime = JAVA11_RUNTIME_VERSION;
+    EXPECT_EQ(java11Builder->HookHandler(java11Config), javaHookHandler);
+}
+
+TEST(ServiceJsonKindTest, ActorBuilderHasNoExtendedHandlerOrTimeout)
+{
+    for (const auto &runtime : { CPP_RUNTIME_VERSION, PYTHON38_RUNTIME_VERSION, JAVA_RUNTIME_VERSION }) {
+        auto builder = GetBuilder(ACTOR, runtime);
+        ASSERT_NE(builder, nullptr) << runtime;
+        FunctionConfig config;
+        config.runtime = runtime;
+        EXPECT_TRUE(builder->ExtendedHandler(config).empty()) << runtime;
+        EXPECT_TRUE(builder->ExtendedTimeout(config).empty()) << runtime;
+    }
+}
+
+TEST(ServiceJsonKindTest, ActorAndYrlibServicesCanCoexist)
+{
+    nlohmann::json function = {
+        {"timeout", "900"},
+        {"cpu", "500"},
+        {"memory", "500"},
+        {"runtime", PYTHON38_RUNTIME_VERSION}
+    };
+    nlohmann::json actorService = {
+        {"service", "actorsvc"},
+        {"kind", ACTOR},
+        {"functions", {{"actorfunc", function}}}
+    };
+    nlohmann::json yrlibService = {
+        {"service", "yrlibsvc"},
+        {"kind", YR_LIB},
+        {"functions", {{"yrlibfunc", function}}}
+    };
+
+    auto serviceInfos = GetServiceInfosFromJson(nlohmann::json::array({actorService, yrlibService}).dump());
+
+    ASSERT_TRUE(serviceInfos.IsSome());
+    ASSERT_EQ(serviceInfos.Get().size(), 2U);
+    EXPECT_EQ(serviceInfos.Get()[0].kind, ACTOR);
+    EXPECT_EQ(serviceInfos.Get()[1].kind, YR_LIB);
+}
+
+TEST(ServiceJsonKindTest, ActorKindIsCaseSensitive)
+{
+    nlohmann::json function = {
+        {"timeout", "900"},
+        {"cpu", "500"},
+        {"memory", "500"},
+        {"runtime", PYTHON38_RUNTIME_VERSION}
+    };
+    const std::vector<std::string> kinds = { "Actor", "ACTOR", "actor-kind" };
+    for (const auto &kind : kinds) {
+        nlohmann::json service = {
+            {"service", "defaultservice"},
+            {"kind", kind},
+            {"functions", {{"func", function}}}
+        };
+
+        auto serviceInfos = GetServiceInfosFromJson(nlohmann::json::array({service}).dump());
+
+        EXPECT_TRUE(serviceInfos.IsNone()) << kind;
+    }
+}
+
+TEST(ServiceJsonKindTest, ActorFunctionMetaMatchesYrlibForRuntimes)
+{
+    const std::vector<std::string> runtimes = { CPP_RUNTIME_VERSION, PYTHON38_RUNTIME_VERSION,
+                                                JAVA_RUNTIME_VERSION };
+    for (const auto &runtime : runtimes) {
+        nlohmann::json function = {
+            {"timeout", "900"},
+            {"cpu", "500"},
+            {"memory", "500"},
+            {"runtime", runtime},
+            {"handler", "handler.myhandler"},
+            {"initHandler", "custom.init"},
+            {"callHandler", "custom.call"}
+        };
+        nlohmann::json actorService = {
+            {"service", "defaultservice"},
+            {"kind", ACTOR},
+            {"functions", {{"actorfunc", function}}}
+        };
+        nlohmann::json yrlibService = {
+            {"service", "defaultservice"},
+            {"kind", YR_LIB},
+            {"functions", {{"actorfunc", function}}}
+        };
+
+        auto actorInfos = GetServiceInfosFromJson(nlohmann::json::array({actorService}).dump());
+        auto yrlibInfos = GetServiceInfosFromJson(nlohmann::json::array({yrlibService}).dump());
+        ASSERT_TRUE(actorInfos.IsSome()) << runtime;
+        ASSERT_TRUE(yrlibInfos.IsSome()) << runtime;
+
+        auto actorMetas = ConvertFunctionMeta(actorInfos.Get(), "/tmp");
+        auto yrlibMetas = ConvertFunctionMeta(yrlibInfos.Get(), "/tmp");
+        ASSERT_TRUE(actorMetas.IsSome()) << runtime;
+        ASSERT_TRUE(yrlibMetas.IsSome()) << runtime;
+        ASSERT_EQ(actorMetas.Get().size(), 1U) << runtime;
+        ASSERT_EQ(yrlibMetas.Get().size(), 1U) << runtime;
+
+        const auto &actorMeta = actorMetas.Get()[0];
+        const auto &yrlibMeta = yrlibMetas.Get()[0];
+        EXPECT_EQ(actorMeta.funcMetaData.name, yrlibMeta.funcMetaData.name) << runtime;
+        EXPECT_EQ(actorMeta.funcMetaData.urn, yrlibMeta.funcMetaData.urn) << runtime;
+        EXPECT_EQ(actorMeta.funcMetaData.runtime, yrlibMeta.funcMetaData.runtime) << runtime;
+        EXPECT_EQ(actorMeta.funcMetaData.handler, yrlibMeta.funcMetaData.handler) << runtime;
+        EXPECT_EQ(actorMeta.funcMetaData.hookHandler, yrlibMeta.funcMetaData.hookHandler) << runtime;
+        EXPECT_EQ(actorMeta.funcMetaData.version, yrlibMeta.funcMetaData.version) << runtime;
+        EXPECT_EQ(actorMeta.funcMetaData.tenantId, yrlibMeta.funcMetaData.tenantId) << runtime;
+        EXPECT_EQ(actorMeta.codeMetaData.deployDir, yrlibMeta.codeMetaData.deployDir) << runtime;
+    }
+}
+
+TEST(ServiceJsonKindTest, UnknownKindIsStillRejected)
+{
+    nlohmann::json function = {
+        {"timeout", "900"},
+        {"cpu", "500"},
+        {"memory", "500"},
+        {"runtime", PYTHON_RUNTIME_VERSION}
+    };
+    nlohmann::json service = {
+        {"service", "defaultservice"},
+        {"kind", "unknown_kind"},
+        {"functions", {{"func", function}}}
+    };
+
+    auto serviceInfos = GetServiceInfosFromJson(nlohmann::json::array({service}).dump());
+
+    EXPECT_TRUE(serviceInfos.IsNone());
 }
 
 } // namespace functionsystem::test

@@ -30,6 +30,7 @@ import (
 	"meta_service/function_repo/server"
 	"meta_service/function_repo/storage"
 	"meta_service/function_repo/test/fakecontext"
+	"meta_service/function_repo/utils/constants"
 
 	"meta_service/common/crypto"
 	"meta_service/common/engine"
@@ -257,6 +258,38 @@ func Test_buildFaaSFunctionVersionValue(t *testing.T) {
 			})
 		})
 	})
+}
+
+func TestBuildFuncMetaDataNormalizesKind(t *testing.T) {
+	patches := gomonkey.NewPatches()
+	defer patches.Reset()
+	patches.ApplyFunc(buildCodeMetaData, func(storage.FunctionVersionValue, string) (metadata.CodeMetaData, error) {
+		return metadata.CodeMetaData{}, nil
+	})
+	patches.ApplyFunc(getLayerBucket, func(storage.Transaction, []storage.FunctionLayer,
+		server.TenantInfo) ([]metadata.CodeMetaData, error) {
+		return nil, nil
+	})
+
+	testCases := []struct {
+		kind     string
+		expected string
+	}{
+		{kind: constants.Actor, expected: constants.Actor},
+		{kind: constants.Yrlib, expected: constants.Actor},
+		{kind: constants.Faas, expected: constants.Faas},
+		{kind: "", expected: ""},
+	}
+	for _, tc := range testCases {
+		info, err := buildFuncMetaData(nil, storage.FunctionVersionValue{
+			Function: storage.Function{Name: "0-test"},
+			FunctionVersion: storage.FunctionVersion{
+				Kind: tc.kind,
+			},
+		}, server.TenantInfo{}, metadata.Function{})
+		assert.Nil(t, err)
+		assert.Equal(t, tc.expected, info.FuncMetaData.Kind)
+	}
 }
 
 func Test_buildFaaSFuncMetaDataPriorityAZ(t *testing.T) {

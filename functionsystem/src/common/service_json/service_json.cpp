@@ -79,9 +79,9 @@ bool CheckServiceName(const std::string &serviceName)
 bool CheckKind(const std::string &kind)
 {
     static std::unordered_map<std::string, bool> kindMap = {
-        { FAAS, true }, { YR_LIB, true }, { CUSTOM, true }, { POSIX_RUNTIME_CUSTOM, true }
+        { FAAS, true }, { ACTOR, true }, { CUSTOM, true }, { POSIX_RUNTIME_CUSTOM, true }
     };
-    if (auto iter = kindMap.find(kind); iter == kindMap.end() || !iter->second) {
+    if (auto iter = kindMap.find(NormalizeKind(kind)); iter == kindMap.end() || !iter->second) {
         YRLOG_ERROR("(funcMeta)The kind({}) is not supported", kind);
         return false;
     }

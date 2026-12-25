@@ -119,7 +119,7 @@ func getVersionValue(info server.TenantInfo, txn storage.Transaction,
 		value interface{}
 		err   error
 	)
-	if funcVersionValue.FunctionVersion.Kind == common.Faas {
+	if common.NormalizeKind(funcVersionValue.FunctionVersion.Kind) == common.Faas {
 		value, err = buildFaaSFunctionVersionValue(txn, funcVersionValue, info)
 		if err != nil {
 			log.GetLogger().Errorf("failed to buildFaaSFunctionVersionValue: %s", err.Error())
@@ -362,6 +362,7 @@ func buildFuncMetaData(txn storage.Transaction, fv storage.FunctionVersionValue,
 	info.FuncMetaData.CodeSize = fv.FunctionVersion.Package.Size
 	info.FuncMetaData.CodeSha512 = fv.FunctionVersion.Package.Signature
 	info.FuncMetaData.Handler = fv.FunctionVersion.Handler
+	info.FuncMetaData.Kind = constants.NormalizeKind(fv.FunctionVersion.Kind)
 	info.ResourceMetaData.CPU = fv.FunctionVersion.CPU
 	info.ResourceMetaData.Memory = fv.FunctionVersion.Memory
 	info.ResourceMetaData.CustomResources = fv.FunctionVersion.CustomResources
@@ -587,8 +588,9 @@ func getEnvironmentText(funcVersion storage.FunctionVersionValue) (string, error
 	envMap := make(map[string]string, envMapLength)
 	envPrefix := config.RepoCfg.FunctionCfg.DefaultCfg.EnvPrefix
 	// faas and agent carry the environment as-is (no func- prefix) so the keys land in the
-	// container verbatim (e.g. AGENT_MODE). other kinds (e.g. yrlib) keep the func- prefix.
-	if funcVersion.FunctionVersion.Kind == common.Faas || funcVersion.FunctionVersion.Kind == common.Agent {
+	// container verbatim (e.g. AGENT_MODE). other kinds (e.g. actor) keep the func- prefix.
+	kind := common.NormalizeKind(funcVersion.FunctionVersion.Kind)
+	if kind == common.Faas || kind == common.Agent {
 		envPrefix = ""
 	}
 	if len(funcVersion.FunctionVersion.Environment) != 0 {

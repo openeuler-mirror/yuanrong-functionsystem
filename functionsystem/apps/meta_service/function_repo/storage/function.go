@@ -402,7 +402,7 @@ func GetFunctionList(
 		return nil, 0, err
 	}
 	stream := db.FunctionVersionStream(ctx.Context(), GenFunctionVersionKey(t, "", ""), EngineSortBy)
-	if kind == constants.Faas {
+	if constants.NormalizeKind(kind) == constants.Faas {
 		stream = metaDB.FunctionVersionStream(ctx.Context(), GenFunctionVersionKey(t, "", ""), EngineSortBy)
 	}
 
@@ -499,7 +499,7 @@ func GetFunctionByFunctionNameAndAlias(c server.Context, funcName string, aliasN
 
 // GetDB get db
 func GetDB(kind string) *generatedKV {
-	if kind == constants.Faas {
+	if constants.NormalizeKind(kind) == constants.Faas {
 		return metaDB
 	}
 	return db

@@ -19,6 +19,8 @@ package functionhandler
 import (
 	"fmt"
 	"strings"
+
+	"meta_service/common/constants"
 )
 
 // handler map
@@ -47,9 +49,12 @@ const (
 	ExtendedTimeouts = "extendedTimeout"
 
 	// Faas kind of function creation
-	Faas = "faas"
-	// Yrlib kind of function creation
-	Yrlib = "yrlib"
+	Faas = constants.Faas
+	// Actor kind of function creation, previously named "yrlib".
+	Actor = constants.Actor
+	// Yrlib is the legacy kind name of Actor, accepted for backward compatibility
+	// and will be removed gradually.
+	Yrlib = constants.Yrlib
 	// PosixCustom kind of function creation
 	PosixCustom = "posix-runtime-custom"
 	// Custom kind of function creation
@@ -63,7 +68,7 @@ const (
 )
 
 const (
-	yrlibHandler  = "fusion_computation_handler.fusion_computation_handler"
+	actorHandler  = "fusion_computation_handler.fusion_computation_handler"
 	customHandler = ""
 )
 
@@ -87,11 +92,11 @@ type BuildHandlerMap interface {
 
 // GetBuilder get builder
 func GetBuilder(kind, runtime, handler string) BuildHandlerMap {
-	switch kind {
+	switch constants.NormalizeKind(kind) {
 	case Faas:
 		return FaasBuilder{faasHandler: handler}
-	case Yrlib:
-		return YrlibBuilder{runtime: runtime}
+	case Actor:
+		return ActorBuilder{runtime: runtime}
 	case PosixCustom:
 		return PosixCustomBuilder{}
 	case Custom:
@@ -161,26 +166,26 @@ func (f FaasBuilder) ExtendedTimeout(initializerTimeout, preStopTimeout int) map
 	return extendedHandler
 }
 
-// YrlibBuilder yrlib handler
-type YrlibBuilder struct {
+// ActorBuilder actor handler
+type ActorBuilder struct {
 	runtime string
 }
 
 // ExtendedTimeout get extended timeout
-func (y YrlibBuilder) ExtendedTimeout(initializerTimeout, preStopTimeout int) map[string]int {
+func (a ActorBuilder) ExtendedTimeout(initializerTimeout, preStopTimeout int) map[string]int {
 	return map[string]int{}
 }
 
 // Handler get handler
-func (y YrlibBuilder) Handler() string {
-	if strings.HasPrefix(y.runtime, CppRuntimePrefix) {
+func (a ActorBuilder) Handler() string {
+	if strings.HasPrefix(a.runtime, CppRuntimePrefix) {
 		return ""
 	}
-	return yrlibHandler
+	return actorHandler
 }
 
 // HookHandler get hook handler
-func (y YrlibBuilder) HookHandler(runtime string, handlerInfo FunctionHookHandlerInfo) map[string]string {
+func (a ActorBuilder) HookHandler(runtime string, handlerInfo FunctionHookHandlerInfo) map[string]string {
 	hookHandler := map[string]string{}
 	if strings.HasPrefix(runtime, JavaRuntimePrefix) {
 		hookHandler = map[string]string{
@@ -193,19 +198,19 @@ func (y YrlibBuilder) HookHandler(runtime string, handlerInfo FunctionHookHandle
 		}
 	} else {
 		hookHandler = map[string]string{
-			InitHandler:       y.getDefaultHandler(handlerInfo.InitHandler, "yrlib_handler.init"),
-			CallHandler:       y.getDefaultHandler(handlerInfo.CallHandler, "yrlib_handler.call"),
-			CheckpointHandler: y.getDefaultHandler(handlerInfo.CheckpointHandler, "yrlib_handler.checkpoint"),
-			RecoverHandler:    y.getDefaultHandler(handlerInfo.RecoverHandler, "yrlib_handler.recover"),
-			ShutdownHandler:   y.getDefaultHandler(handlerInfo.ShutdownHandler, "yrlib_handler.shutdown"),
-			SignalHandler:     y.getDefaultHandler(handlerInfo.SignalHandler, "yrlib_handler.signal"),
+			InitHandler:       a.getDefaultHandler(handlerInfo.InitHandler, "yrlib_handler.init"),
+			CallHandler:       a.getDefaultHandler(handlerInfo.CallHandler, "yrlib_handler.call"),
+			CheckpointHandler: a.getDefaultHandler(handlerInfo.CheckpointHandler, "yrlib_handler.checkpoint"),
+			RecoverHandler:    a.getDefaultHandler(handlerInfo.RecoverHandler, "yrlib_handler.recover"),
+			ShutdownHandler:   a.getDefaultHandler(handlerInfo.ShutdownHandler, "yrlib_handler.shutdown"),
+			SignalHandler:     a.getDefaultHandler(handlerInfo.SignalHandler, "yrlib_handler.signal"),
 		}
 	}
 	return cleanMap(hookHandler)
 }
 
-func (y YrlibBuilder) getDefaultHandler(handler, defaultHandler string) string {
-	if strings.HasPrefix(y.runtime, CppRuntimePrefix) {
+func (a ActorBuilder) getDefaultHandler(handler, defaultHandler string) string {
+	if strings.HasPrefix(a.runtime, CppRuntimePrefix) {
 		return handler
 	}
 	if handler == "" {
@@ -215,7 +220,7 @@ func (y YrlibBuilder) getDefaultHandler(handler, defaultHandler string) string {
 }
 
 // ExtendedHandler get extended handler
-func (y YrlibBuilder) ExtendedHandler(initializer, preStop string) map[string]string {
+func (a ActorBuilder) ExtendedHandler(initializer, preStop string) map[string]string {
 	return map[string]string{}
 }
 

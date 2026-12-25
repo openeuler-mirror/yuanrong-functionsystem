@@ -36,15 +36,16 @@ func appendTenantInfo(keys []string, info server.TenantInfo) []string {
 }
 
 // BuildFunctionRegisterKey returns the etcd key of the registered function information.
-// Routing is by kind (function category, same dimension as faas/yrlib/agent):
+// Routing is by kind (function category, same dimension as faas/actor/agent):
 //   - faas / agent -> /sn/functions
-//   - yrlib / others -> /yr/functions
+//   - actor / others -> /yr/functions
 //
 // frontend watches /sn/functions so it loads the funcMeta (incl. rootfs.user/ports/sandboxType)
 // for both faas and agent instances.
 func BuildFunctionRegisterKey(info server.TenantInfo, name, funcVersion, kind string) string {
+	kind = constants.NormalizeKind(kind)
 	// format(faas/agent): /sn/functions/business/<businessID>/tenant/<tenantID>/function/<functionName>/version/<version>
-	// format(yrlib):    /yr/functions/business/<businessID>/tenant/<tenantID>/function/<functionName>/version/<version>
+	// format(actor):    /yr/functions/business/<businessID>/tenant/<tenantID>/function/<functionName>/version/<version>
 	keys := []string{constants.YRFunctionPrefix}
 	if kind == constants.Faas || kind == constants.Agent {
 		keys = []string{constants.FunctionPrefix}
