@@ -147,6 +147,33 @@ func TestCreateFunctionInfo(t *testing.T) {
 	})
 }
 
+func TestNormalizeCreateKind(t *testing.T) {
+	assert.Equal(t, "", normalizeCreateKind(""))
+	assert.Equal(t, constants.Actor, normalizeCreateKind(constants.Actor))
+	assert.Equal(t, constants.Actor, normalizeCreateKind(constants.Yrlib))
+	assert.Equal(t, constants.Faas, normalizeCreateKind(constants.Faas))
+	assert.Equal(t, constants.Agent, normalizeCreateKind(constants.Agent))
+	assert.Equal(t, "unknown", normalizeCreateKind("unknown"))
+}
+
+func TestBuildBasicUpdateFunctionVersionPreservesHookHandler(t *testing.T) {
+	hookHandler := map[string]string{"call": "existing.handler"}
+	fv := &storage.FunctionVersionValue{
+		FunctionVersion: storage.FunctionVersion{
+			Kind:        constants.Actor,
+			Runtime:     "java1.8",
+			HookHandler: hookHandler,
+		},
+	}
+	buildBasicUpdateFunctionVersion(model.FunctionUpdateRequest{}, fv)
+	assert.Equal(t, hookHandler, fv.FunctionVersion.HookHandler)
+
+	buildBasicUpdateFunctionVersion(model.FunctionUpdateRequest{
+		FunctionBasicInfo: model.FunctionBasicInfo{Kind: constants.Yrlib},
+	}, fv)
+	assert.NotEmpty(t, fv.FunctionVersion.HookHandler)
+}
+
 func TestUpdateFunctionInfo(t *testing.T) {
 	type args struct {
 		ctx server.Context
@@ -709,8 +736,31 @@ func TestBuildFunctionVersion(t *testing.T) {
 		}
 		fv, err = buildFunctionVersion(request)
 		So(err, ShouldBeNil)
+		So(fv.FunctionVersion.Kind, ShouldEqual, constants.Actor)
 		So(fv.FunctionVersion.Runtime, ShouldEqual, "java1.8")
 		So(len(fv.FunctionVersion.HookHandler) > 0, ShouldBeTrue)
+
+		request = model.FunctionCreateRequest{
+			Name:    "0-actor-hello",
+			Runtime: "java8",
+			Kind:    "actor",
+			FunctionBasicInfo: model.FunctionBasicInfo{
+				CPU:           500,
+				Memory:        500,
+				Timeout:       30,
+				ConcurrentNum: "100",
+				Handler:       "test.handler",
+				MinInstance:   "0",
+				MaxInstance:   "100",
+				StorageType:   "local",
+				CodePath:      "/home",
+			},
+		}
+		fv, err = buildFunctionVersion(request)
+		So(err, ShouldBeNil)
+		So(fv.FunctionVersion.Kind, ShouldEqual, constants.Actor)
+		So(fv.FunctionVersion.Runtime, ShouldEqual, "java1.8")
+		So(fv.FunctionVersion.HookHandler["call"], ShouldEqual, "org.yuanrong.handler.CallHandler")
 	})
 }
 

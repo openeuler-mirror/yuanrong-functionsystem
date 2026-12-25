@@ -52,6 +52,7 @@ type FuncMetaData struct {
 	CodeSha256              string            `json:"codeSha256" valid:"stringlength(1|64),optional"`
 	CodeSha512              string            `json:"codeSha512" valid:"stringlength(1|128),optional"`
 	Handler                 string            `json:"handler" valid:"stringlength(1|255)"`
+	Kind                    string            `json:"kind,omitempty" valid:"stringlength(1|32),optional"`
 	Runtime                 string            `json:"runtime" valid:"stringlength(1|63)"`
 	Timeout                 int64             `json:"timeout" valid:"required"`
 	Version                 string            `json:"version" valid:"stringlength(1|16)"`

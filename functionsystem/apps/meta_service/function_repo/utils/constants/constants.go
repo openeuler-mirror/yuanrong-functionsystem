@@ -17,6 +17,13 @@
 // Package constants implements definitions of constants for common use
 package constants
 
+import "meta_service/common/constants"
+
+// NormalizeKind maps legacy kind aliases to the canonical kind.
+func NormalizeKind(kind string) string {
+	return constants.NormalizeKind(kind)
+}
+
 // repo constants value
 const (
 	// DefaultPageSize default data size to be queried
@@ -68,10 +75,14 @@ const (
 	// DefaultClusterID -
 	DefaultClusterID = "cluster001"
 	// Faas kind of function creation
-	Faas = "faas"
-	// Agent is a function category in the same dimension as Faas/Yrlib (not a language).
+	Faas = constants.Faas
+	// Actor kind of function creation
+	Actor = constants.Actor
+	// Yrlib is the legacy name of Actor, accepted for backward compatibility and will be removed gradually.
+	Yrlib = constants.Yrlib
+	// Agent is a function category in the same dimension as Faas/Actor (not a language).
 	// Registered via kind="agent"; the runtime field carries the real language (e.g. python3.11).
-	Agent = "agent"
+	Agent = constants.Agent
 )
 
 const (

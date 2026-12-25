@@ -26,6 +26,7 @@ import (
 
 // GetServiceID gets function names by service id
 func GetServiceID(ctx server.Context, id, kind string) (model.ServiceGetResponse, error) {
+	kind = constants.NormalizeKind(kind)
 	resp := model.ServiceGetResponse{}
 	newID := buildNewServicePrefix(id, kind)
 	names, err := storage.GetFunctionNamesByServiceID(ctx, newID, kind)

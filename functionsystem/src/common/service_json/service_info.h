@@ -96,9 +96,18 @@ const std::string DEFAULT_TENANT_ID = "default";
 const std::string DEFAULT_STORAGE_TYPE = "local";
 
 const std::string FAAS = "faas";
+// YR_LIB is the legacy name of ACTOR, accepted for backward compatibility and will be removed gradually.
 const std::string YR_LIB = "yrlib";
+const std::string ACTOR = "actor";
 const std::string CUSTOM = "custom";
 const std::string POSIX_RUNTIME_CUSTOM = "posix-runtime-custom";
+
+// NormalizeKind maps the legacy yrlib kind to the canonical actor kind.
+// All other kind values are returned unchanged.
+inline std::string NormalizeKind(const std::string &kind)
+{
+    return kind == YR_LIB ? ACTOR : kind;
+}
 
 struct FunctionHookHandlerConfig {
     std::string initHandler;

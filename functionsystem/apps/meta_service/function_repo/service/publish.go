@@ -131,6 +131,7 @@ func checkPublishFunctionParams(ctx server.Context, funcName string, req model.P
 
 // PublishFunction publish function version meta data and register function version value to etcd
 func PublishFunction(ctx server.Context, funcName string, req model.PublishRequest) (model.PublishResponse, error) {
+	req.Kind = constants.NormalizeKind(req.Kind)
 	txn := storage.NewTxn(ctx)
 	defer txn.Cancel()
 	funcVersion, err := checkPublishFunctionParams(ctx, funcName, req, txn)

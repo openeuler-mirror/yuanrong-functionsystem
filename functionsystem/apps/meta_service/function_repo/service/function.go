@@ -59,10 +59,15 @@ type functionInstanceAttribute struct {
 	concurrentNum int
 }
 
+func normalizeCreateKind(kind string) string {
+	return constants.NormalizeKind(kind)
+}
+
 // CreateFunctionInfo create function
 func CreateFunctionInfo(ctx server.Context, req model.FunctionCreateRequest, isAdmin bool) (model.FunctionVersion,
 	error,
 ) {
+	req.Kind = normalizeCreateKind(req.Kind)
 	// start transaction
 	txn := storage.GetTxnByKind(ctx, req.Kind)
 	defer txn.Cancel()
@@ -234,13 +239,19 @@ func UpdateFunctionInfo(ctx server.Context, f model.FunctionQueryInfo,
 func buildBasicUpdateFunctionVersion(request model.FunctionUpdateRequest,
 	fv *storage.FunctionVersionValue,
 ) {
+	kind := constants.NormalizeKind(request.Kind)
+	if kind == "" {
+		kind = constants.NormalizeKind(fv.FunctionVersion.Kind)
+	}
 	fv.FunctionVersion.Handler = getChangeStringValue(fv.FunctionVersion.Handler, request.Handler)
 	fv.FunctionVersion.CPU = getChangeInt64Value(fv.FunctionVersion.CPU, request.CPU)
 	fv.FunctionVersion.Memory = getChangeInt64Value(fv.FunctionVersion.Memory, request.Memory)
 	fv.FunctionVersion.Timeout = getChangeInt64Value(fv.FunctionVersion.Timeout, request.Timeout)
 	fv.Function.Description = getChangeStringValue(fv.Function.Description, request.Description)
-	fv.FunctionVersion.HookHandler = getHookHandler(request.Kind, fv.FunctionVersion.Runtime, request.Handler,
-		request.HookHandler)
+	if request.Kind != "" || len(request.HookHandler) > 0 {
+		fv.FunctionVersion.HookHandler = getHookHandler(kind, fv.FunctionVersion.Runtime, request.Handler,
+			request.HookHandler)
+	}
 	if request.ExtendedHandler != nil {
 		fv.FunctionVersion.ExtendedHandler = request.ExtendedHandler
 	}
@@ -478,6 +489,7 @@ func getHookHandler(kind, runtime, handler string, hookMap map[string]string) ma
 func getFunctionVersion(request model.FunctionCreateRequest, env string,
 	w functionInstanceAttribute, customResources string,
 ) storage.FunctionVersion {
+	kind := constants.NormalizeKind(request.Kind)
 	poolLabel := utils.GetPoolLabels(request.ResourceAffinitySelectors)
 	if len(poolLabel) == 0 {
 		poolLabel = utils.GetPoolLabels(request.SchedulePolicies)
@@ -508,7 +520,7 @@ func getFunctionVersion(request model.FunctionCreateRequest, env string,
 		Handler:            request.Handler,
 		CPU:                request.CPU,
 		Memory:             request.Memory,
-		Runtime:            utils.GetRuntimeName(request.Kind, request.Runtime),
+		Runtime:            utils.GetRuntimeName(kind, request.Runtime),
 		Timeout:            request.Timeout,
 		Version:            utils.GetDefaultVersion(),
 		Environment:        env,
@@ -519,7 +531,7 @@ func getFunctionVersion(request model.FunctionCreateRequest, env string,
 		MaxInstance:        w.maxInstance,
 		ConcurrentNum:      w.concurrentNum,
 		CacheInstance:      request.CacheInstance,
-		HookHandler:        getHookHandler(request.Kind, request.Runtime, request.Handler, request.HookHandler),
+		HookHandler:        getHookHandler(kind, request.Runtime, request.Handler, request.HookHandler),
 		ExtendedHandler:    request.ExtendedHandler,
 		ExtendedTimeout:    request.ExtendedTimeout,
 		Cmds:               request.Cmds,
@@ -544,9 +556,9 @@ func getFunctionVersion(request model.FunctionCreateRequest, env string,
 		CustomContainerConfig: request.ExtendedMetaData.CustomContainerConfig,
 		CustomHealthCheck:     request.ExtendedMetaData.CustomHealthCheck,
 		SandboxType:           request.SandboxType,
-		Kind:                  request.Kind,
+		Kind:                  kind,
 	}
-	if request.Kind == common.Faas {
+	if kind == common.Faas {
 		version.Kind = common.Faas
 		version.Version = utils.GetDefaultFaaSVersion()
 		version.Description = utils.GetDefaultFaaSVersion()
@@ -596,6 +608,7 @@ func deletePackage(txn storage.Transaction, ctx server.Context, fvs []storage.Fu
 func DeleteResponseForMeta(ctx server.Context, tenantInfo server.TenantInfo, funcName string,
 	funVersion, kind string,
 ) (response model.FunctionDeleteResponse, err error) {
+	kind = constants.NormalizeKind(kind)
 	// start transaction
 	txn := storage.GetTxnByKind(ctx, kind)
 	defer txn.Cancel()
@@ -608,7 +621,7 @@ func DeleteResponseForMeta(ctx server.Context, tenantInfo server.TenantInfo, fun
 	}
 	if len(fvs) > 0 {
 		// use real kind type
-		kind = fvs[0].FunctionVersion.Kind
+		kind = constants.NormalizeKind(fvs[0].FunctionVersion.Kind)
 	}
 	if utils.IsLatestVersion(funVersion) {
 		err = deleteAllFunctions(txn, funcName)
@@ -797,10 +810,11 @@ func deleteAllFunctions(txn storage.Transaction, funcName string) error {
 
 // GetFunction return function info
 func GetFunction(ctx server.Context, req model.FunctionGetRequest) (resp model.FunctionGetResponse, err error) {
+	kind := constants.NormalizeKind(req.Kind)
 	if req.AliasName != "" {
-		return getFunctionByAlias(ctx, req.FunctionName, req.AliasName, req.Kind)
+		return getFunctionByAlias(ctx, req.FunctionName, req.AliasName, kind)
 	}
-	return getFunctionByVersion(ctx, req.FunctionName, req.FunctionVersion, req.Kind)
+	return getFunctionByVersion(ctx, req.FunctionName, req.FunctionVersion, kind)
 }
 
 // GetFunctionVersionList return function version list info
@@ -829,6 +843,7 @@ func GetFunctionVersionList(ctx server.Context, f string, pi int, ps int) (resp 
 func GetFunctionList(c server.Context, f string, q string, k string,
 	pi int, ps int,
 ) (model.FunctionListGetResponse, error) {
+	k = constants.NormalizeKind(k)
 	// start transaction
 	txn := storage.GetTxnByKind(c, k)
 	defer txn.Cancel()
@@ -945,7 +960,7 @@ func buildFunctionVersionInfo(function model.Function, functionVersionURN string
 		Status:             version.FunctionVersion.Status,
 		InstanceNum:        version.FunctionVersion.InstanceNum,
 		Device:             version.FunctionVersion.Device,
-		Kind:               version.FunctionVersion.Kind,
+		Kind:               constants.NormalizeKind(version.FunctionVersion.Kind),
 		RootfsSpecMeta:     version.FunctionVersion.RootfsSpecMeta,
 		SandboxType:        version.FunctionVersion.SandboxType,
 		Cmds:               version.FunctionVersion.Cmds,
@@ -1004,6 +1019,7 @@ func GetUploadFunctionCodeResponse(ctx server.Context, info model.FunctionQueryI
 	defer pkg.Close()
 
 	// start transaction
+	req.Kind = constants.NormalizeKind(req.Kind)
 	txn := storage.GetTxnByKind(ctx, req.Kind)
 	defer txn.Cancel()
 
@@ -1233,7 +1249,7 @@ func buildFunctionVersionEntity(key storage.FunctionVersionKey, v storage.Functi
 		EnableMetrics:      v.FunctionVersion.EnableMetrics,
 		FunctionVersionURN: functionVersionURN,
 		Device:             v.FunctionVersion.Device,
-		Kind:               v.FunctionVersion.Kind,
+		Kind:               constants.NormalizeKind(v.FunctionVersion.Kind),
 		RootfsSpecMeta:     v.FunctionVersion.RootfsSpecMeta,
 		PriorityAZ:         v.FunctionVersion.PriorityAZ,
 		SandboxType:        v.FunctionVersion.SandboxType,

@@ -319,9 +319,22 @@ const (
 	WorkingDirStorageType = "working_dir"
 	// Faas kind of function creation
 	Faas = "faas"
-	// Agent kind of function creation (same dimension as Faas/Yrlib)
+	// Actor kind of function creation
+	Actor = "actor"
+	// Yrlib is the legacy name of Actor, accepted for backward compatibility and will be removed gradually.
+	Yrlib = "yrlib"
+	// Agent kind of function creation (same dimension as Faas/Actor)
 	Agent = "agent"
 )
+
+// NormalizeKind maps legacy kind aliases to the canonical kind.
+// Yrlib is normalized to Actor; all other kind values are returned unchanged.
+func NormalizeKind(kind string) string {
+	if kind == Yrlib {
+		return Actor
+	}
+	return kind
+}
 
 // prefixes of ETCD keys
 const (

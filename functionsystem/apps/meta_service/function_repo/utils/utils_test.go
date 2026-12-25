@@ -72,6 +72,17 @@ func TestPoolID(t *testing.T) {
 	assert.Equal(t, false, b)
 }
 
+func TestGetRuntimeNameForActorAndYrlib(t *testing.T) {
+	for _, kind := range []string{constants.Actor, constants.Yrlib} {
+		assert.Equal(t, "java1.8", GetRuntimeName(kind, "java8"), kind)
+		assert.Equal(t, "java1.8", GetRuntimeName(kind, "java1.8"), kind)
+		assert.Equal(t, "python3.8", GetRuntimeName(kind, "python3.8"), kind)
+	}
+	assert.Equal(t, "java8", GetRuntimeName(constants.Faas, "java1.8"))
+	assert.Equal(t, "java8", GetRuntimeName(constants.Faas, "java8"))
+	assert.Equal(t, "python3.8", GetRuntimeName(constants.Faas, "python3.8"))
+}
+
 func TestRemoveServiceID(t *testing.T) {
 	n := RemoveServiceID("0-ss-aa-11")
 	assert.Equal(t, "aa-11", n)

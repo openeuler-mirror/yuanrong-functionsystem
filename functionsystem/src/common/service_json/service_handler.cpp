@@ -18,7 +18,7 @@
 
 namespace functionsystem::service_json {
 
-const std::string YR_LIB_HANDLER = "fusion_computation_handler.fusion_computation_handler";
+const std::string ACTOR_HANDLER = "fusion_computation_handler.fusion_computation_handler";
 
 static bool IsJavaRuntime(const std::string &runtime)
 {
@@ -26,20 +26,20 @@ static bool IsJavaRuntime(const std::string &runtime)
            runtime == JAVA17_RUNTIME_VERSION || runtime == JAVA21_RUNTIME_VERSION;
 }
 
-std::map<std::string, int> YrLibBuilder::ExtendedTimeout(const FunctionConfig &)
+std::map<std::string, int> ActorBuilder::ExtendedTimeout(const FunctionConfig &)
 {
     return {};
 }
 
-std::string YrLibBuilder::Handler()
+std::string ActorBuilder::Handler()
 {
     if (runtime_ == CPP_RUNTIME_VERSION) {
         return "";
     }
-    return YR_LIB_HANDLER;
+    return ACTOR_HANDLER;
 }
 
-std::map<std::string, std::string> YrLibBuilder::HookHandler(const FunctionConfig &functionConfig)
+std::map<std::string, std::string> ActorBuilder::HookHandler(const FunctionConfig &functionConfig)
 {
     std::map<std::string, std::string> hookHandler;
     if (IsJavaRuntime(functionConfig.runtime)) {
@@ -79,7 +79,7 @@ std::map<std::string, std::string> YrLibBuilder::HookHandler(const FunctionConfi
     return hookHandler;
 }
 
-std::string YrLibBuilder::GetDefaultHandler(const std::string &handler, const std::string &defaultHandler)
+std::string ActorBuilder::GetDefaultHandler(const std::string &handler, const std::string &defaultHandler)
 {
     if (runtime_ == CPP_RUNTIME_VERSION) {
         return handler;
@@ -90,15 +90,16 @@ std::string YrLibBuilder::GetDefaultHandler(const std::string &handler, const st
     return handler;
 }
 
-std::map<std::string, std::string> YrLibBuilder::ExtendedHandler(const FunctionConfig &)
+std::map<std::string, std::string> ActorBuilder::ExtendedHandler(const FunctionConfig &)
 {
     return {};
 }
 
 std::shared_ptr<BuildHandlerMap> GetBuilder(const std::string &kind, const std::string &runtime)
 {
-    if (kind == YR_LIB) {
-        return std::make_shared<YrLibBuilder>(runtime);
+    // YR_LIB is the legacy name of ACTOR and is normalized to ACTOR before lookup.
+    if (NormalizeKind(kind) == ACTOR) {
+        return std::make_shared<ActorBuilder>(runtime);
     }
 
     YRLOG_ERROR("(funcMeta)the kind({}) isn't supported", kind);

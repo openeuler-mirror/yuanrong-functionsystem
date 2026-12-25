@@ -36,12 +36,12 @@ public:
     virtual std::map<std::string, int> ExtendedTimeout(const FunctionConfig &) = 0;
 };
 
-class YrLibBuilder : public BuildHandlerMap {
+class ActorBuilder : public BuildHandlerMap {
 public:
-    explicit YrLibBuilder(const std::string &runtime) : runtime_(runtime)
+    explicit ActorBuilder(const std::string &runtime) : runtime_(runtime)
     {
     }
-    ~YrLibBuilder() final{};
+    ~ActorBuilder() final{};
     std::string Handler() override;
     std::map<std::string, std::string> HookHandler(const FunctionConfig &) override;
     std::map<std::string, std::string> ExtendedHandler(const FunctionConfig &) override;

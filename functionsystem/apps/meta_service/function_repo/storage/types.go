@@ -410,6 +410,7 @@ type PoolTuple struct {
 
 // GetTxnByKind -
 func GetTxnByKind(ctx server.Context, kind string) Transaction {
+	kind = constants.NormalizeKind(kind)
 	// faas and agent register via meta etcd so frontend / function_proxy watchers
 	// can load the funcMeta (incl. rootfs/sandboxType) from etcd.
 	if kind == constants.Faas || kind == constants.Agent {
