@@ -18,11 +18,21 @@
 
 #include <nlohmann/json.hpp>
 
+#include <chrono>
+
 #include "common/logs/logging.h"
+#include "common/perf/proxy_perf_monitor.h"
 #include "common/utils/exec_utils.h"
 #include "common/utils/meta_store_kv_operation.h"
 
 namespace functionsystem {
+namespace {
+uint64_t SteadyElapsedUs(const std::chrono::steady_clock::time_point &start)
+{
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
+}
+}  // namespace
 
 bool TransactionFailedForEtcd(int32_t errCode)
 {
@@ -295,8 +305,11 @@ litebus::Future<OperateResult> InstanceOperator::Create(std::shared_ptr<StoreInf
     }
 
     YRLOG_DEBUG("create instance for key: {}", debugKeys);
+    const auto txnStart = std::chrono::steady_clock::now();
     return transaction->Commit().Then(
-        [debugKeys, values, keySize, isCentOS(isCentOS_)](const std::shared_ptr<TxnResponse> &response) {
+        [debugKeys, values, keySize, isCentOS(isCentOS_), txnStart](const std::shared_ptr<TxnResponse> &response) {
+            ProxyPerfMonitor::RecordOp("etcd_txn_create", SteadyElapsedUs(txnStart),
+                                       response != nullptr && response->status.IsOk());
             OperateInfo operateInfo = OperateInfo{ debugKeys, values, keySize, 0, isCentOS, response };
             return OnCreate(operateInfo);
         });
@@ -336,8 +349,12 @@ litebus::Future<OperateResult> InstanceOperator::Modify(std::shared_ptr<StoreInf
     }
 
     YRLOG_DEBUG("modify instance for key: {}, version: {}", debugKeys, version);
+    const auto txnStart = std::chrono::steady_clock::now();
     return transaction->Commit().Then(
-        [debugKeys, values, version, keySize, isCentOS(isCentOS_)](const std::shared_ptr<TxnResponse> &response) {
+        [debugKeys, values, version, keySize, isCentOS(isCentOS_),
+         txnStart](const std::shared_ptr<TxnResponse> &response) {
+            ProxyPerfMonitor::RecordOp("etcd_txn_modify", SteadyElapsedUs(txnStart),
+                                       response != nullptr && response->status.IsOk());
             OperateInfo operateInfo = OperateInfo{ debugKeys, values, keySize, version, isCentOS, response };
             return OnModify(operateInfo);
         });

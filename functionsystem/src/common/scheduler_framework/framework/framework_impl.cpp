@@ -105,12 +105,7 @@ bool FrameworkImpl::UnRegisterPolicy(const std::string &name)
 ScheduleResults FrameworkImpl::SelectFeasible(const std::shared_ptr<ScheduleContext> &ctx, const InstanceInfo &instance,
                                               const ResourceUnit &resourceUnit, uint32_t expectedFeasible)
 {
-    YRLOG_INFO(
-        "{}|going to schedule instance {}. resource({}) resource-affinity ({}), inst-affinity({}), inner-affinity({})",
-        instance.requestid(), instance.instanceid(), resource_view::ToString(instance.resources()),
-        instance.scheduleoption().affinity().resource().ShortDebugString(),
-        instance.scheduleoption().affinity().instance().ShortDebugString(),
-        instance.scheduleoption().affinity().inner().ShortDebugString());
+    YRLOG_DEBUG("{}|going to schedule instance {}", instance.requestid(), instance.instanceid());
     // prefilter
     ctx->ClearUnfeasible();
     auto prefiltered = PreFilter(ctx, instance, resourceUnit);

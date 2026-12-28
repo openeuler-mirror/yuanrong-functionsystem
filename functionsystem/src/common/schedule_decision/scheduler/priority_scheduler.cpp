@@ -137,7 +137,7 @@ void PriorityScheduler::DoConsume()
     }
     // schedule
     if (item->GetItemType() == QueueItemType::INSTANCE) {
-        YRLOG_INFO("{}|start instance schedule", item->GetRequestId());
+        YRLOG_DEBUG("{}|start instance schedule", item->GetRequestId());
         auto instance = std::dynamic_pointer_cast<InstanceItem>(item);
         ASSERT_IF_NULL(instancePerformer_);
         priorityPolicy_->PrepareForScheduling(instance);
@@ -217,7 +217,7 @@ void PriorityScheduler::OnScheduleDone(const litebus::Future<ScheduleResult> &fu
         pendingQueue_->Enqueue(instance);
         priorityPolicy_->StorePendingInfo(instance);
     } else {
-        YRLOG_INFO("{}|instance schedule complete, resCode: {}", instance->GetRequestId(), resCode);
+        YRLOG_DEBUG("{}|instance schedule complete, resCode: {}", instance->GetRequestId(), resCode);
         EraseRecord(instance);
         instance->schedulePromise->Associate(future);
     }

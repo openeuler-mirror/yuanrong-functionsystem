@@ -362,6 +362,11 @@ public:
         return enablePerf_;
     }
 
+    bool GetEnableProxyPerfMonitor() const
+    {
+        return enableProxyPerfMonitor_;
+    }
+
     bool GetEnableDirectRouting() const
     {
         return enableDirectRouting_;
@@ -562,6 +567,7 @@ protected:
     std::string runtimeDsServerPublicKey_;
     std::string clusterId_;
     bool enablePerf_;
+    bool enableProxyPerfMonitor_{ false };
     bool enableTenantAffinity_;
     int32_t tenantPodReuseTimeWindow_;
     std::string k8sNamespace_;

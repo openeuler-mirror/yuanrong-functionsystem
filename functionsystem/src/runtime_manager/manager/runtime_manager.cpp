@@ -264,19 +264,43 @@ void RuntimeManager::StartInstance(const litebus::AID &from, std::string && /* n
     response.mutable_startruntimeinstanceresponse()->set_executortype(static_cast<int32_t>(type));
 
     // start debug server ahead of runtime
-    CreateDebugServer(response, request)
+    auto debugResponse = CreateDebugServer(response, request);
+    if (!debugResponse.IsInit()) {
+        auto logResponse = TryAcquireLogPrefix(debugResponse, request);
+        if (!logResponse.IsInit()) {
+            ContinueStartInstance(logResponse, executor, request, vecs, from);
+            return;
+        }
+        (void)logResponse.Then(litebus::Defer(GetAID(), &RuntimeManager::ContinueStartInstance,
+                                              std::placeholders::_1, executor, request, vecs, from));
+        return;
+    }
+    (void)debugResponse
         .Then(litebus::Defer(GetAID(), &RuntimeManager::TryAcquireLogPrefix, std::placeholders::_1, request))
-        .Then(litebus::Defer(GetAID(), &RuntimeManager::ExecutorStartInstance, std::placeholders::_1, executor, request,
-                             vecs))
-        .OnComplete(
-            litebus::Defer(this->GetAID(), &RuntimeManager::DebugServerAddRecord, std::placeholders::_1, request))
-        .OnComplete(
-            litebus::Defer(this->GetAID(), &RuntimeManager::CreateInstanceMetrics, std::placeholders::_1, request))
-        .OnComplete(
-            litebus::Defer(this->GetAID(), &RuntimeManager::CheckHealthForRuntime, std::placeholders::_1, request))
-        .OnComplete(litebus::Defer(this->GetAID(), &RuntimeManager::StartInstanceResponse, from,
-                                   request->runtimeinstanceinfo().instanceid(),
-                                   request->runtimeinstanceinfo().requestid(), std::placeholders::_1));
+        .Then(litebus::Defer(GetAID(), &RuntimeManager::ContinueStartInstance, std::placeholders::_1, executor,
+                             request, vecs, from));
+}
+
+litebus::Future<messages::StartInstanceResponse> RuntimeManager::ContinueStartInstance(
+    const litebus::Future<messages::StartInstanceResponse> &response,
+    const std::shared_ptr<ExecutorProxy> &executor, const std::shared_ptr<messages::StartInstanceRequest> &request,
+    const std::vector<int> &cardIDs, const litebus::AID &from)
+{
+    auto startResponse = ExecutorStartInstance(response, executor, request, cardIDs);
+    startResponse.OnComplete(
+        litebus::Defer(GetAID(), &RuntimeManager::FinishStartInstance, std::placeholders::_1, request, from));
+    return startResponse;
+}
+
+void RuntimeManager::FinishStartInstance(const litebus::Future<messages::StartInstanceResponse> &response,
+                                         const std::shared_ptr<messages::StartInstanceRequest> &request,
+                                         const litebus::AID &from)
+{
+    (void)DebugServerAddRecord(response, request);
+    CreateInstanceMetrics(response, request);
+    CheckHealthForRuntime(response, request);
+    StartInstanceResponse(from, request->runtimeinstanceinfo().instanceid(),
+                          request->runtimeinstanceinfo().requestid(), response);
 }
 
 void RuntimeManager::StartInstanceCapabilityInvalid(

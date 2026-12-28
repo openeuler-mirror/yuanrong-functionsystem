@@ -20,8 +20,11 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <chrono>
+#include <thread>
 #include <vector>
 
+#include "actor/actorperf.hpp"
 #include "async/future.hpp"
 #include "async/option.hpp"
 #include "busproxy/startup/busproxy_startup.h"
@@ -36,6 +39,7 @@
 #include "common/logs/logging.h"
 #include "common/metadata/metadata.h"
 #include "meta_store_client/meta_store_client.h"
+#include "common/perf/proxy_perf_monitor.h"
 #include "common/proto/pb/posix_pb.h"
 #include "common/rpc/server/common_grpc_server.h"
 #include "common/status/status.h"
@@ -802,7 +806,30 @@ int main(int argc, char **argv)
 
     YRLOG_INFO("DirectRouting feature flag: {}", flags.GetEnableDirectRouting());
     YRLOG_INFO("ForceLowReliabilityInstance feature flag: {}", flags.GetForceLowReliabilityInstance());
+    std::atomic<bool> perfReportStop{ false };
+    std::thread perfReportThread;
+    if (flags.GetEnableProxyPerfMonitor()) {
+        litebus::ActorPerfMonitor::Enable(true);
+        functionsystem::ProxyPerfMonitor::Enable(true);
+        YRLOG_INFO("Proxy perf monitor enabled, report interval 5000ms");
+        perfReportThread = std::thread([&perfReportStop]() {
+            while (!perfReportStop.load(std::memory_order_relaxed)) {
+                for (int i = 0; i < 50 && !perfReportStop.load(std::memory_order_relaxed); ++i) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                }
+                if (perfReportStop.load(std::memory_order_relaxed)) {
+                    break;
+                }
+                YRLOG_INFO("proxy_perf|create|{}", functionsystem::ProxyPerfMonitor::DumpAndReset());
+                YRLOG_INFO("proxy_perf|actor|{}", litebus::ActorPerfMonitor::DumpAndReset());
+            }
+        });
+    }
     if (!g_functionProxySwitcher->RegisterHandler(Stop, stopSignal)) {
+        perfReportStop.store(true, std::memory_order_relaxed);
+        if (perfReportThread.joinable()) {
+            perfReportThread.join();
+        }
         return EXIT_ABNORMAL;
     }
 
@@ -813,6 +840,11 @@ int main(int argc, char **argv)
     YRLOG_INFO("StartTrimming");
 
     g_functionProxySwitcher->WaitStop();
+
+    perfReportStop.store(true, std::memory_order_relaxed);
+    if (perfReportThread.joinable()) {
+        perfReportThread.join();
+    }
 
     OnDestroy();
 

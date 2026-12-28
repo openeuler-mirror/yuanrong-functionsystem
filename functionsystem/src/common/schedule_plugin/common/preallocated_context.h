@@ -124,7 +124,6 @@ inline void CopyPluginContext(::google::protobuf::Map<std::string, messages::Plu
                               ::google::protobuf::Map<std::string, messages::PluginContext> &in)
 {
     out[LABEL_AFFINITY_PLUGIN] = in[LABEL_AFFINITY_PLUGIN];
-    out[LABEL_AFFINITY_PLUGIN] = in[LABEL_AFFINITY_PLUGIN];
     out[DEFAULT_FILTER_PLUGIN] = in[DEFAULT_FILTER_PLUGIN];
 }
 

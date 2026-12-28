@@ -115,13 +115,16 @@ schedule_framework::Filtered DefaultFilter::ResourceFilter(
     const resource_view::InstanceInfo &instance, const resource_view::ResourceUnit &unit)
 {
     auto available = unit.allocatable();
-    // calculate new available
-    if (auto iter(preContext->allocated.find(unit.id())); iter != preContext->allocated.end()) {
-        available = unit.allocatable() - iter->second.resource;
-        if (!resource_view::IsValid(available)) {
-            YRLOG_WARN("Invalid available resource, unit {}", unit.id());
-            return schedule_framework::Filtered{ Status{ StatusCode::RESOURCE_NOT_ENOUGH, "No Resources Available" },
-                                                 false, -1 };
+    // calculate new available when this scheduling batch has already allocated resources on the unit
+    if (preContext != nullptr) {
+        if (auto iter(preContext->allocated.find(unit.id())); iter != preContext->allocated.end()) {
+            available = unit.allocatable() - iter->second.resource;
+            if (!resource_view::IsValid(available)) {
+                YRLOG_WARN("Invalid available resource, unit {}", unit.id());
+                return schedule_framework::Filtered{
+                    Status{ StatusCode::RESOURCE_NOT_ENOUGH, "No Resources Available" }, false, -1
+                };
+            }
         }
     }
     const auto &required = instance.resources().resources();
@@ -139,28 +142,27 @@ schedule_framework::Filtered DefaultFilter::ResourceFilter(
                         req.second.scalar().value(), unit.id());
             continue;
         }
-        auto requestResource = FormatResourceRequirementForError(req.first, req.second);
         // Find the same type of resource as the request, like CPU and MEM.
         auto cap = capacity.resources().find(req.first);
         if (cap == capacity.resources().end()) {
             return schedule_framework::Filtered{ Status(PARAMETER_ERROR, req.first + ": Not Found"), false, -1,
-                                                 std::move(requestResource) };
+                                                 FormatResourceRequirementForError(req.first, req.second) };
         }
 
         if (req.second.scalar().value() > cap->second.scalar().value()) {
             return schedule_framework::Filtered{ Status(RESOURCE_NOT_ENOUGH, req.first + ": Out Of Capacity"), false,
-                                                 -1, std::move(requestResource) };
+                                                 -1, FormatResourceRequirementForError(req.first, req.second) };
         }
 
         auto avail = available.resources().find(req.first);
         if (avail == available.resources().end()) {
             return schedule_framework::Filtered{ Status(PARAMETER_ERROR, req.first + ": Not Found"), false, -1,
-                                                 std::move(requestResource) };
+                                                 FormatResourceRequirementForError(req.first, req.second) };
         }
         // available resources not meet requirements.
         if (!(req.second <= avail->second)) {
             return schedule_framework::Filtered{ Status(RESOURCE_NOT_ENOUGH, req.first + ": Not Enough"), false, -1,
-                                                 std::move(requestResource) };
+                                                 FormatResourceRequirementForError(req.first, req.second) };
         }
         auto availValue = avail->second.scalar().value();
         auto requireValue = req.second.scalar().value();

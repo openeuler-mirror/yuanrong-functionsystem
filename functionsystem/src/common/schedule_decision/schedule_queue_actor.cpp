@@ -94,7 +94,7 @@ void ScheduleQueueActor::TransitionSchedulerQueueState()
     if (status_ == stateTransition.newStatus) {
         return;
     }
-    YRLOG_INFO("ScheduleQueueActor has changed its status from {} to {}.",
+    YRLOG_DEBUG("ScheduleQueueActor has changed its status from {} to {}.",
                std::to_string(static_cast<int32_t>(status_)),
                std::to_string(static_cast<int32_t>(stateTransition.newStatus)));
     status_ = stateTransition.newStatus;
@@ -253,7 +253,7 @@ void ScheduleQueueActor::RequestConsumer()
 void ScheduleQueueActor::DoConsumeWithLatestInfo(
     const litebus::Future<resource_view::ResourceViewInfo> &resourceFuture)
 {
-    YRLOG_INFO("Use the latest resourceview for scheduling");
+    YRLOG_DEBUG("Use the latest resourceview for scheduling");
     UpdateResourceInfo(resourceFuture);
     ASSERT_IF_NULL(scheduleStrategy_);
     scheduleStrategy_->ConsumeRunningQueue();
@@ -277,7 +277,7 @@ void ScheduleQueueActor::DoConsumeWithCurrentInfo()
         return;
     }
 
-    YRLOG_INFO("schedule queue is not empty. continue to consuming schedule request");
+    YRLOG_DEBUG("schedule queue is not empty. continue to consuming schedule request");
     scheduleStrategy_->ConsumeRunningQueue();
 
     litebus::Async(GetAID(), &ScheduleQueueActor::DoConsumeWithCurrentInfo);

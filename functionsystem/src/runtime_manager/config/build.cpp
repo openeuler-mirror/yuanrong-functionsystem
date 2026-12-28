@@ -357,7 +357,7 @@ void AddYuanRongEnvs(std::map<std::string, std::string> &envs)
     auto defaultWriteModeOpt = litebus::os::GetEnv(YR_DATASYSTEM_DEFAULT_WRITE_MODE);
     addIfPresent(YR_DATASYSTEM_DEFAULT_WRITE_MODE, defaultWriteModeOpt);
     if (!defaultWriteModeOpt.IsNone() && !defaultWriteModeOpt.Get().empty()) {
-        YRLOG_INFO("set runtime env {}={}", YR_DATASYSTEM_DEFAULT_WRITE_MODE, defaultWriteModeOpt.Get());
+        YRLOG_DEBUG("set runtime env {}={}", YR_DATASYSTEM_DEFAULT_WRITE_MODE, defaultWriteModeOpt.Get());
     }
 
     auto enableTraceOpt = litebus::os::GetEnv(ENABLE_TRACE);
