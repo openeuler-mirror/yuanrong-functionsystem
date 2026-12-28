@@ -17,8 +17,11 @@
 #ifndef RUNTIME_MANAGER_EXECUTOR_CONCH_EXECUTOR_H
 #define RUNTIME_MANAGER_EXECUTOR_CONCH_EXECUTOR_H
 
+#include <map>
 #include <memory>
 #include <nlohmann/json.hpp>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "common/proto/pb/message_pb.h"
@@ -30,13 +33,13 @@
 
 namespace functionsystem::runtime_manager {
 
-// ConchExecutor launches Conch microVM sandboxes through jiuwenbox's existing
-// HTTP-over-UDS API (same socket /run/jiuwenbox/jiuwenbox.sock, same
-// /api/v1/sandboxes endpoints). jiuwenbox routes to the conch backend via the
-// request's top-level "sandbox_runtime":"conch" field. Structurally
-// a near-copy of SupervisorExecutor: the UDS plumbing, exec/delete paths, and
-// response parsing are identical; only CreateRequest (the conch policy body)
-// and the EXECUTOR_TYPE constant differ.
+// ConchExecutor launches Conch microVM sandboxes through the conchd control-plane HTTP API
+// served over a local Unix socket (--conch_socket_path, default /var/run/conch/conchd.sock;
+// endpoints /api/v1/sandboxes per the Conch "Sandbox HTTP API" reference). The create body is
+// conchd's flat schema (template_name / vcpu_num / vcpu_max / ram_mb / env / volumeMounts /
+// network); errors follow conchd's unified {"status":"error","code":...,"error":...} model.
+// The in-guest runtime (RRT) is started through the conch-init Agent API (Connect RPC on
+// :4064, conch-init-token auth) instead of the removed jiuwenbox exec_background endpoint.
 class ConchExecutor : public Executor {
 public:
     explicit ConchExecutor(const std::string &name, const litebus::AID &functionAgentAID);
@@ -81,112 +84,102 @@ protected:
     void InitVirtualEnvIdleTimeLimit() override {};
 
 private:
-    // Helper functions to reduce code duplication
-    void BuildRuntimeCommands(runtime::v1::StartRequest *request, const std::vector<std::string> &buildArgs);
+    // HTTP-over-UDS transport to conchd (socket from --conch_socket_path)
+    void ParseResponse(litebus::Promise<nlohmann::json> promise, std::string response);
+    litebus::Future<nlohmann::json> SendRequestToConch(const std::string &method, const std::string &path,
+        const nlohmann::json &body = nlohmann::json::object());
+    bool SendUdsRequest(int fd, const std::string &httpRequest);
+    bool ReceiveUdsResponse(int fd, std::string &response);
+    int ConnectUdsSocket(const std::string &socketPath);
+    std::string BuildUdsHttpRequest(const std::string &method, const std::string &path, const std::string &body);
 
-    void SetRequestEnvsAndLogsForStart(runtime::v1::StartRequest *req, const Envs &envs,
-                                       const std::shared_ptr<messages::StartInstanceRequest> &request);
-
-    litebus::Future<runtime::v1::StartResponse> StartByRuntimeID(
+    // Build the conchd create-sandbox request body from the instance request plus the
+    // intermediate StartRequest (command / envs / code mounts). Flat conchd schema only —
+    // unknown fields are rejected by conchd with 400.
+    nlohmann::json BuildCreateBody(const std::shared_ptr<messages::StartInstanceRequest> &request,
+        const std::shared_ptr<runtime::v1::StartRequest> &start);
+    nlohmann::json ParseBindMounts(const std::string &rootfsJson, const std::string &runtimeID);
+    bool IsReadonlyMount(const nlohmann::json &mount);
+    void BindHostLogDir(const std::string &runtimeID, nlohmann::json &volumeMounts);
+    litebus::Future<runtime::v1::StartResponse> CreateSandbox(
         const std::shared_ptr<messages::StartInstanceRequest> &request,
-        const std::map<std::string, std::string> startRuntimeParams, const std::vector<std::string> &buildArgs,
-        const Envs &envs);
+        const std::shared_ptr<runtime::v1::StartRequest> &start);
+
+    // Start the in-guest runtime through the conch-init Agent API (Connect RPC :4064,
+    // conch-init-token auth). PoC transport: curl subprocess with --http2-prior-knowledge and
+    // Connect streaming envelope framing (0x00 flags + BE32 length + JSON). Readiness is
+    // authoritative via the runtime's own proxy MessageStream reconnection, so the PoC only
+    // requires successful request delivery (curl exit 0).
+    Status StartRrtProcess(const std::string &runtimeID, const std::string &domain, const std::string &token,
+        const std::vector<std::string> &command, const std::map<std::string, std::string> &envs);
 
     litebus::Future<Status> TerminateSandbox(const std::string &runtimeID, const std::string &sandboxID);
     messages::StartInstanceResponse GenSuccessStartInstanceResponse(
         const std::shared_ptr<messages::StartInstanceRequest> &request, const std::string &sandboxID,
         const std::string &sandboxIP);
-
-    litebus::Future<messages::StartInstanceResponse> StartRuntime(
-        const std::shared_ptr<messages::StartInstanceRequest> &request, const std::string &language, const Envs &envs,
-        const std::vector<std::string> &args);
-    nlohmann::json ParseBindMounts(const std::string &rootfsJson, const std::string &runtimeID);
-    bool IsReadonlyMount(const nlohmann::json &mount);
-
-    nlohmann::json CreateRequest(const std::shared_ptr<messages::StartInstanceRequest> &request);
-    void BindHostLogDir(const std::string &runtimeID, nlohmann::json &bindMounts);
-
-    litebus::Future<runtime::v1::StartResponse> CreateSandbox(
-        const std::shared_ptr<messages::StartInstanceRequest> &request);
-    nlohmann::json BuildCommand(const ::std::shared_ptr<runtime::v1::StartRequest> &start);
-    nlohmann::json BuildExecRequest(const std::string &runtimeID,
-                                    const ::std::shared_ptr<runtime::v1::StartRequest> &start,
-                                    const std::string &sandboxId);
     litebus::Future<runtime::v1::DeleteResponse> DoDeleteSandbox(
         const std::shared_ptr<runtime::v1::DeleteRequest> &req);
-
     void CleanupSandboxAfterFailure(const std::string &runtimeID, const std::string &sandboxId,
-                                    bool cleanMappings = false);
-
-    // Erase the runtime's local runtime->sandbox mappings (ID/IP/port). Centralizes the erase
-    // previously duplicated across CleanupSandboxAfterExecFailure / StopInstance. Does NOT touch
-    // runtimeInstanceInfoMap_ (unchanged from prior per-site behavior).
+        bool cleanMappings = false);
+    // Erase the runtime's local runtime->sandbox mappings (ID/IP/token/port). Does NOT touch
+    // runtimeInstanceInfoMap_.
     void CleanupRuntimeMappings(const std::string &runtimeID);
-
-    litebus::Future<runtime::v1::StartResponse> ExecInSandbox(const std::string &runtimeID,
-                                                              const ::std::shared_ptr<runtime::v1::StartRequest> &start,
-                                                              const std::string &sandboxId);
     litebus::Future<messages::StartInstanceResponse> OnStartInstanceCompleted(
         const std::string &runtimeID, const messages::StartInstanceResponse &response);
 
+    litebus::Future<messages::StartInstanceResponse> StartRuntime(
+        const std::shared_ptr<messages::StartInstanceRequest> &request, const std::string &language,
+        const Envs &envs, const std::vector<std::string> &args);
+    litebus::Future<runtime::v1::StartResponse> StartByRuntimeID(
+        const std::shared_ptr<messages::StartInstanceRequest> &request,
+        const std::map<std::string, std::string> startRuntimeParams, const std::vector<std::string> &buildArgs,
+        const Envs &envs);
+    // Resolve the in-guest runtime command: the service slot's bootstrap entrypoint, the
+    // language build args, or the python inline fallback; wrapped as "sh -c" when the
+    // entrypoint is a shell pipeline rather than an executable path.
+    std::vector<std::string> ResolveRuntimeCommand(const std::shared_ptr<messages::StartInstanceRequest> &request,
+        const std::map<std::string, std::string> &startRuntimeParams, const std::vector<std::string> &buildArgs);
+    // Continuation of StartByRuntimeID after CreateSandbox settles: starts the in-guest
+    // RRT through the conch-init Agent API and fails the start (with sandbox cleanup) on
+    // delivery errors.
+    void OnCreateSandboxForStartCompleted(const std::string &runtimeID, const std::vector<std::string> &command,
+        const std::shared_ptr<runtime::v1::StartRequest> &start,
+        litebus::Promise<runtime::v1::StartResponse> promise,
+        const litebus::Future<runtime::v1::StartResponse> &future);
+    void BuildRuntimeCommands(runtime::v1::StartRequest *request, const std::vector<std::string> &buildArgs);
+    void SetRequestEnvsAndLogsForStart(runtime::v1::StartRequest *req, const Envs &envs,
+        const std::shared_ptr<messages::StartInstanceRequest> &request);
+
     std::map<std::string, messages::RuntimeInstanceInfo> runtimeInstanceInfoMap_;
     std::map<std::string, std::string> runtime2sandboxID_;
+    std::map<std::string, std::string> runtime2sandboxIP_;
+    // conchInitAccessToken per create response: credential for the in-guest conch-init
+    // Agent API; returned only by create, never by later GETs.
+    std::map<std::string, std::string> runtime2conchToken_;
+    std::map<std::string, std::string> runtime2portMappings_;
     std::unordered_map<std::string, litebus::Future<messages::StartInstanceResponse>> inProgressStarts_;
     std::unordered_set<std::string> pendingDeletes_;
-    std::unordered_map<std::string, std::string> runtime2portMappings_;  // runtimeID -> portMappings JSON
-    std::unordered_map<std::string, std::string> runtime2sandboxIP_;  // runtimeID -> sandbox IP from create response
     litebus::AID functionAgentAID_;
     CommandBuilder cmdBuilder_{ false };
     std::string pkgType_;
-
-    void ParseResponse(litebus::Promise<nlohmann::json> promise, std::string response);
-    litebus::Future<nlohmann::json> SendRequestToConch(const std::string &method, const std::string &path,
-                                                       const nlohmann::json &body = nlohmann::json::object());
-    int ConnectUdsSocket(const std::string &socketPath);
-    std::string BuildUdsHttpRequest(const std::string &method, const std::string &path, const std::string &body);
-    bool SendUdsRequest(int fd, const std::string &httpRequest);
-    bool ReceiveUdsResponse(int fd, std::string &response);
 };
 
+// ConchExecutorProxy: async wrapper mirroring the other executor proxies.
 class ConchExecutorProxy : public ExecutorProxy {
 public:
-    explicit ConchExecutorProxy(const std::shared_ptr<ConchExecutor> &executor) : ExecutorProxy(executor) {};
+    explicit ConchExecutorProxy(const std::shared_ptr<ConchExecutor> &executor) : ExecutorProxy(executor) {}
 
     ~ConchExecutorProxy() override = default;
 
-    /**
-     * Start Instance when receive message from function agent.
-     *
-     * @param request Include start instance arguments.
-     * @return response Include start instance result arguments.
-     */
     litebus::Future<::messages::StartInstanceResponse> StartInstance(
         const std::shared_ptr<messages::StartInstanceRequest> &request, const std::vector<int> &cardIDs) override;
 
-    /**
-     * Stop Instance when receive message from function agent.
-     *
-     * @param request Include stop instance arguments.
-     * @param oomKilled is inner oom killed by runtime-manager
-     * @return response Include stop instance result arguments.
-     */
     litebus::Future<Status> StopInstance(const std::shared_ptr<messages::StopInstanceRequest> &request,
-                                         bool oomKilled = false) override;
+        bool oomKilled = false) override;
 
-    /**
-     * Snapshot Runtime when receive message from function agent.
-     *
-     * @param request Include snapshot arguments.
-     * @return response Include snapshot result with checkpoint info.
-     */
     litebus::Future<messages::SnapshotRuntimeResponse> SnapshotRuntime(
         const std::shared_ptr<messages::SnapshotRuntimeRequest> &request) override;
 
-    /**
-     * Get runtime instance infos.
-     *
-     * @return Runtime infos.
-     */
     litebus::Future<std::map<std::string, messages::RuntimeInstanceInfo>> GetRuntimeInstanceInfos() override;
 
     void UpdatePrestartRuntimePromise(pid_t pid) override {};
@@ -202,5 +195,4 @@ public:
 };
 
 }  // namespace functionsystem::runtime_manager
-
-#endif
+#endif  // RUNTIME_MANAGER_EXECUTOR_CONCH_EXECUTOR_H

@@ -111,6 +111,8 @@ struct RuntimeConfig {
     int32_t userLogBufferFlushThreshold;
     unsigned long userLogRollingSizeLimitMb;
     unsigned long userLogRollingFileCountLimit;
+    // Path of the conchd control-plane Unix socket consumed by ConchExecutor.
+    std::string conchSocketPath;
 };
 
 struct PrestartProcess {

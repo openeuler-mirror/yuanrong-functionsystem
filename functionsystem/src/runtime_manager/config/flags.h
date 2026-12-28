@@ -321,6 +321,11 @@ public:
     {
         return runtimeDirectConnectionEnable_;
     }
+
+    const std::string &GetConchSocketPath() const
+    {
+        return conchSocketPath_;
+    }
     int32_t GetUserLogAutoFlushIntervalMs() const
     {
         return userLogAutoFlushIntervalMs_;
@@ -490,6 +495,7 @@ protected:
     std::string customResources_;
     bool separatedRedirectRuntimeStd_ = false;
     bool runtimeDirectConnectionEnable_ = false;
+    std::string conchSocketPath_ = "/var/run/conch/conchd.sock";
     bool cleanStreamProducerEnable_ = true;
     int memoryDetectionInterval_ = 1000; // ms
     bool oomKillEnable_ = false;
