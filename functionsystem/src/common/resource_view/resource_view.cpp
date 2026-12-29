@@ -154,6 +154,13 @@ litebus::Future<ResourceViewInfo> ResourceView::GetResourceInfo()
     return litebus::Async(implActor_->GetAID(), &ResourceViewActor::GetResourceInfo);
 }
 
+litebus::Future<ResourceViewInfo> ResourceView::GetResourceInfoForSchedule(bool includeFragmentInstances)
+{
+    ASSERT_IF_NULL(implActor_);
+    return litebus::Async(implActor_->GetAID(), &ResourceViewActor::GetResourceInfoForSchedule,
+                          includeFragmentInstances);
+}
+
 void ResourceView::TriggerTryPull()
 {
     ASSERT_IF_NULL(implActor_);

@@ -91,6 +91,13 @@ void PriorityScheduler::ActivatePendingRequests()
     priorityPolicy_->ClearPendingInfos();
 }
 
+bool PriorityScheduler::NeedsResourceInstanceDetails() const
+{
+    return (instancePerformer_ && instancePerformer_->HasPreemptInstanceCallback())
+           || (groupPerformer_ && groupPerformer_->HasPreemptInstanceCallback())
+           || (aggregatedPerformer_ && aggregatedPerformer_->HasPreemptInstanceCallback());
+}
+
 void PriorityScheduler::HandleResourceInfoUpdate(const resource_view::ResourceViewInfo &resourceInfo)
 {
     resourceInfo_ = resourceInfo;
@@ -101,14 +108,21 @@ void PriorityScheduler::HandleResourceInfoUpdate(const resource_view::ResourceVi
 
 void PriorityScheduler::ConsumeRunningQueue()
 {
+    ConsumeRunningQueue(0);
+}
+
+void PriorityScheduler::ConsumeRunningQueue(uint32_t maxItems)
+{
     ASSERT_IF_NULL(runningQueue_);
     if (runningQueue_->CheckIsQueueEmpty()) {
         YRLOG_WARN("running queue is empty");
         return;
     }
 
-    while (!runningQueue_->CheckIsQueueEmpty()) {
+    uint32_t consumed = 0;
+    while (!runningQueue_->CheckIsQueueEmpty() && (maxItems == 0 || consumed < maxItems)) {
         DoConsume();
+        ++consumed;
     }
 }
 

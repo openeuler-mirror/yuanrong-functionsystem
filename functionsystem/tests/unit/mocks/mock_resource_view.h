@@ -87,6 +87,12 @@ public:
                 (override));
 
     MOCK_METHOD(litebus::Future<resource_view::ResourceViewInfo>, GetResourceInfo, (), (override));
+    litebus::Future<resource_view::ResourceViewInfo> GetResourceInfoForSchedule(
+        bool includeFragmentInstances = true) override
+    {
+        (void)includeFragmentInstances;
+        return GetResourceInfo();
+    }
     MOCK_METHOD(litebus::Future<Status>, UpdateUnitStatus,
                 (const std::string &unitID, resource_view::UnitStatus status), (override));
 

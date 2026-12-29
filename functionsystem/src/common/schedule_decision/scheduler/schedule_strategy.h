@@ -39,6 +39,15 @@ public:
     virtual ScheduleType GetScheduleType() = 0;
 
     virtual void ConsumeRunningQueue() = 0;
+    virtual void ConsumeRunningQueue(uint32_t maxItems)
+    {
+        (void)maxItems;
+        ConsumeRunningQueue();
+    }
+    virtual bool NeedsResourceInstanceDetails() const
+    {
+        return true;
+    }
     virtual void HandleResourceInfoUpdate(const resource_view::ResourceViewInfo &resourceInfo) = 0;
     virtual void ActivatePendingRequests() = 0;
 

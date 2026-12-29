@@ -38,6 +38,42 @@ static const std::string IDLE_TO_RECYCLE = "yr-idle-to-recycle";
 // 当变更数量超过此阈值时，使用异步处理
 static const int64_t ASYNC_MERGE_THRESHOLD = 50;
 
+ResourceUnit BuildScheduleResourceUnit(const ResourceUnit &view, bool includeInstances, bool includeFragmentInstances)
+{
+    ResourceUnit unit;
+    unit.set_id(view.id());
+    if (view.has_capacity()) {
+        *unit.mutable_capacity() = view.capacity();
+    }
+    if (view.has_allocatable()) {
+        *unit.mutable_allocatable() = view.allocatable();
+    }
+    if (view.has_actualuse()) {
+        *unit.mutable_actualuse() = view.actualuse();
+    }
+    for (const auto &[fragmentID, fragment] : view.fragment()) {
+        (*unit.mutable_fragment())[fragmentID] =
+            BuildScheduleResourceUnit(fragment, includeFragmentInstances, includeFragmentInstances);
+    }
+    if (includeInstances) {
+        for (const auto &[instanceID, instance] : view.instances()) {
+            (*unit.mutable_instances())[instanceID] = instance;
+        }
+    }
+    *unit.mutable_nodelabels() = view.nodelabels();
+    if (view.has_systeminfo()) {
+        *unit.mutable_systeminfo() = view.systeminfo();
+    }
+    unit.set_maxinstancenum(view.maxinstancenum());
+    *unit.mutable_bucketindexs() = view.bucketindexs();
+    unit.set_revision(view.revision());
+    unit.set_status(view.status());
+    unit.set_alias(view.alias());
+    unit.set_ownerid(view.ownerid());
+    unit.set_viewinittime(view.viewinittime());
+    return unit;
+}
+
 ResourceUnit CollectRemovedResources(const ResourceUnit &current, const Resources &updatedCapacity,
                                      Resources &retainedCapacity)
 {
@@ -658,6 +694,20 @@ ResourceViewInfo ResourceViewActor::GetResourceInfo()
     using LableProtoMap = ::google::protobuf::Map<std::string, ValueCounter>;
     return ResourceViewInfo{
         *view_, GetCurrentSchedulerLevel(), reqIDToUnitIDMap_,
+        isLocal_ ? std::unordered_map<std::string, LableProtoMap>{ { view_->id(), view_->nodelabels() } }
+                 : allLocalLabels_
+    };
+}
+
+ResourceViewInfo ResourceViewActor::GetResourceInfoForSchedule(bool includeFragmentInstances)
+{
+    if (view_ == nullptr) {
+        return ResourceViewInfo{};
+    }
+    using LableProtoMap = ::google::protobuf::Map<std::string, ValueCounter>;
+    return ResourceViewInfo{
+        BuildScheduleResourceUnit(*view_, false, includeFragmentInstances), GetCurrentSchedulerLevel(),
+        reqIDToUnitIDMap_,
         isLocal_ ? std::unordered_map<std::string, LableProtoMap>{ { view_->id(), view_->nodelabels() } }
                  : allLocalLabels_
     };

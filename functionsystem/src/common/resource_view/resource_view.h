@@ -148,6 +148,8 @@ public:
 
     virtual litebus::Future<ResourceViewInfo> GetResourceInfo();
 
+    virtual litebus::Future<ResourceViewInfo> GetResourceInfoForSchedule(bool includeFragmentInstances = true);
+
     /**
      * @brief clear all resource unit from view
      */

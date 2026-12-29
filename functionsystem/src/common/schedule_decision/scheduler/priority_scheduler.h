@@ -41,6 +41,8 @@ public:
     bool CheckIsPendingQueueEmpty() override;
     ScheduleType GetScheduleType() override;
     void ConsumeRunningQueue() override;
+    void ConsumeRunningQueue(uint32_t maxItems) override;
+    bool NeedsResourceInstanceDetails() const override;
     void HandleResourceInfoUpdate(const resource_view::ResourceViewInfo &resourceInfo) override;
     void ActivatePendingRequests() override;
 

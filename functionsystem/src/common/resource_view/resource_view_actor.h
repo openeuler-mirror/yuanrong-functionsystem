@@ -124,6 +124,8 @@ public:
 
     ResourceViewInfo GetResourceInfo();
 
+    ResourceViewInfo GetResourceInfoForSchedule(bool includeFragmentInstances);
+
     /**
      * brief Get the changes in resourceview since the last report to the domain
      * @return The changes in resourceview since the last report to the domain

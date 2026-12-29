@@ -4347,16 +4347,30 @@ litebus::Future<CallResultAck> InstanceCtrlActor::CallResult(
         syncCreateCallResultPromises_[from]->GetFuture().IsInit()) {
         syncCreateCallResultPromises_[from]->SetValue(callResult);
     }
-    auto callBackIter = createCallResultCallback_.find(from);
-    if (callBackIter == createCallResultCallback_.end()) {
-        YRLOG_ERROR("{}|{} can not find instance callback, state transition failed", callResult->requestid(), from);
-        ack.set_code(common::ERR_REQUEST_BETWEEN_RUNTIME_BUS);
-        return ack;
+    return InvokeCreateCallResultCallback(from, callResult);
+}
+
+litebus::Future<CallResultAck> InstanceCtrlActor::InvokeCreateCallResultCallback(
+    const std::string &from, const std::shared_ptr<functionsystem::CallResult> &callResult)
+{
+    litebus::Future<CallResultAck> callbackFuture;
+    if (auto directIter = directCreateCallResultContexts_.find(from);
+        directIter != directCreateCallResultContexts_.end()) {
+        callbackFuture = HandleCreateCallResult(directIter->second.request, directIter->second.resolver, callResult);
+    } else {
+        auto callBackIter = createCallResultCallback_.find(from);
+        if (callBackIter == createCallResultCallback_.end()) {
+            YRLOG_ERROR("{}|{} can not find instance callback, state transition failed", callResult->requestid(),
+                        from);
+            CallResultAck ack;
+            ack.set_code(common::ERR_REQUEST_BETWEEN_RUNTIME_BUS);
+            return ack;
+        }
+        callbackFuture = callBackIter->second(callResult);
     }
     YRLOG_DEBUG("{}|{}|receive callResult and start to execute callback", callResult->requestid(), from);
-    auto callback = callBackIter->second;
-    return callback(callResult)
-        .Then(litebus::Defer(GetAID(), &InstanceCtrlActor::ClearCreateCallResultPromises, std::placeholders::_1, from));
+    return callbackFuture.Then(
+        litebus::Defer(GetAID(), &InstanceCtrlActor::ClearCreateCallResultPromises, std::placeholders::_1, from));
 }
 
 litebus::Future<CallResultAck> InstanceCtrlActor::ClearCreateCallResultPromises(
@@ -4368,6 +4382,7 @@ litebus::Future<CallResultAck> InstanceCtrlActor::ClearCreateCallResultPromises(
     }
 
     (void)createCallResultCallback_.erase(from);
+    (void)directCreateCallResultContexts_.erase(from);
     (void)routeConflictCreateCallbackInstances_.erase(from);
     (void)syncCreateCallResultPromises_.erase(from);
     return future;
@@ -8939,6 +8954,8 @@ CreateCallResultCallBack InstanceCtrlActor::RegisterCreateCallResultCallback(
     YRLOG_DEBUG("{}|{}|Register callResult callback for instance({})", request->traceid(), request->requestid(),
                 request->instance().instanceid());
     createCallResultCallback_[request->instance().instanceid()] = callback;
+    directCreateCallResultContexts_[request->instance().instanceid()] =
+        DirectCreateCallResultContext{ request, resolver };
     if (arbitrationEnabled) {
         routeConflictCreateCallbackInstances_.insert(request->instance().instanceid());
     } else {
