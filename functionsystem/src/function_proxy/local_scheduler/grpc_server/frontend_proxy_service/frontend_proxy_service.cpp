@@ -36,6 +36,7 @@
 #include "common/hex/hex.h"
 #include "common/logs/logging.h"
 #include "common/metadata/metadata.h"
+#include "common/perf/proxy_perf_monitor.h"
 #include "function_proxy/busproxy/invocation_handler/invocation_handler.h"
 
 namespace functionsystem::local_scheduler {
@@ -820,7 +821,13 @@ bool FrontendProxyService::ValidateCreateRequest(const ::frontend_proxy::CreateI
     ::frontend_proxy::CreateInstanceResponse &response)
 {
     const auto createTimeout = ResolveCreateResultTimeout(request, param_);
-    YRLOG_INFO("{}|frontend proxy create received by proxy({}), frontendClientID({}), function({})",
+    const auto perfRequestID = request.context().requestid();
+    ProxyPerfMonitor::BeginCreate(perfRequestID);
+    auto finishCreatePerf = [perfRequestID](bool success) {
+        ProxyPerfMonitor::Mark(perfRequestID, ProxyPerfMonitor::CreateStage::kGrpcEnd);
+        ProxyPerfMonitor::FinishCreate(perfRequestID, success);
+    };
+    YRLOG_DEBUG("{}|frontend proxy create received by proxy({}), frontendClientID({}), function({})",
                request.context().requestid(), param_.nodeID, request.context().frontendclientid(),
                request.create().function());
     LogLifecycleEvent("create", "received", request.context(), param_.nodeID, "", "accepted", false, "", "",
@@ -842,14 +849,18 @@ bool FrontendProxyService::ValidateCreateRequest(const ::frontend_proxy::CreateI
                               cancelled ? "cancelled-unknown" : "timeout-unknown", false,
                               "post-dispatch-unknown", "ready-waiter-unregistered", param_.endpointAddress,
                               param_.nodeID);
+            finishCreatePerf(false);
             return ::grpc::Status::OK;
         }
         response.CopyFrom(createResponse.Get());
-        return FinalizeCreateResponse(request, response);
+        auto status = FinalizeCreateResponse(request, response);
+        finishCreatePerf(response.status().code() == common::ERR_NONE);
+        return status;
     }
     if (param_.enableCreateDispatch) {
         SetStatus(response.mutable_status(), common::ERR_INNER_SYSTEM_ERROR,
                   FRONTEND_PROXY_CREATE_READY_NOT_WIRED, false, "control-path-not-wired");
+        finishCreatePerf(false);
         return ::grpc::Status::OK;
     }
     // Frontend unary create must not reuse the old Posix create boundary yet:
@@ -860,6 +871,7 @@ bool FrontendProxyService::ValidateCreateRequest(const ::frontend_proxy::CreateI
     // Frontend must not fall back to libruntime.
     SetStatus(response.mutable_status(), common::ERR_INNER_SYSTEM_ERROR,
               FRONTEND_PROXY_CONTROL_NOT_WIRED, false, "control-path-not-wired");
+    finishCreatePerf(false);
     return ::grpc::Status::OK;
 }
 

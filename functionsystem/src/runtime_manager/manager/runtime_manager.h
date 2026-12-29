@@ -254,6 +254,15 @@ private:
         const std::shared_ptr<ExecutorProxy> &executor, const std::shared_ptr<messages::StartInstanceRequest> &request,
         const std::vector<int> &cardIDs);
 
+    litebus::Future<messages::StartInstanceResponse> ContinueStartInstance(
+        const litebus::Future<messages::StartInstanceResponse> &response,
+        const std::shared_ptr<ExecutorProxy> &executor, const std::shared_ptr<messages::StartInstanceRequest> &request,
+        const std::vector<int> &cardIDs, const litebus::AID &from);
+
+    void FinishStartInstance(const litebus::Future<messages::StartInstanceResponse> &response,
+                             const std::shared_ptr<messages::StartInstanceRequest> &request,
+                             const litebus::AID &from);
+
     litebus::Future<messages::StartInstanceResponse> TryAcquireLogPrefix(
         const litebus::Future<messages::StartInstanceResponse> &response,
         const std::shared_ptr<messages::StartInstanceRequest> &request);

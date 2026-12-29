@@ -20,6 +20,7 @@
 
 #include "common/logs/logging.h"
 #include "common/metadata/metadata.h"
+#include "common/perf/proxy_perf_monitor.h"
 #include "common/utils/struct_transfer.h"
 
 namespace functionsystem::local_scheduler {
@@ -183,12 +184,15 @@ FrontendProxyServiceParam::CreateReadyDispatcher BuildFrontendProxyCreateReadyDi
                                                 return BuildFrontendCreateReadyTimeoutResult(
                                                     createFailureLookup, readyUnregister, scheduleReq->requestid());
                                             });
-        YRLOG_INFO("{}|frontend system create function({}) from frontendClientID({}), tenantID({})",
+        YRLOG_DEBUG("{}|frontend system create function({}) from frontendClientID({}), tenantID({})",
                    scheduleReq->requestid(), scheduleReq->instance().function(), request.context().frontendclientid(),
                    request.context().tenantid());
+        const auto perfRequestID = scheduleReq->requestid();
+        ProxyPerfMonitor::Mark(perfRequestID, ProxyPerfMonitor::CreateStage::kGrpcScheduleStart);
         return scheduler(scheduleReq, runtimePromise,
-                         [readyPromise](const std::shared_ptr<functionsystem::CallResult> &readyResult)
+                         [readyPromise, perfRequestID](const std::shared_ptr<functionsystem::CallResult> &readyResult)
                              -> litebus::Future<CallResultAck> {
+            ProxyPerfMonitor::Mark(perfRequestID, ProxyPerfMonitor::CreateStage::kGrpcReadyRsp);
             readyPromise->SetValue(readyResult);
             CallResultAck ack;
             ack.set_code(common::ERR_NONE);
@@ -196,6 +200,7 @@ FrontendProxyServiceParam::CreateReadyDispatcher BuildFrontendProxyCreateReadyDi
             return ack;
                          })
             .Then([scheduleReq, readyFuture, waitForReady](const messages::ScheduleResponse &scheduleResponse) {
+                ProxyPerfMonitor::Mark(scheduleReq->requestid(), ProxyPerfMonitor::CreateStage::kGrpcScheduleRsp);
                 auto response = BuildCreateResponse(scheduleResponse);
                 if (!waitForReady || response.create().code() != common::ERR_NONE
                     || response.create().instanceid().empty()) {

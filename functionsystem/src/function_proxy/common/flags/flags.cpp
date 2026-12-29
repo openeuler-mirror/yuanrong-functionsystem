@@ -147,6 +147,8 @@ Flags::Flags()
     AddFlag(&Flags::schedulePlugins_, "schedule_plugins", "schedule plugins need to be registered",
             DEFAULT_LOCAL_SCHEDULE_PLUGINS);
     AddFlag(&Flags::enablePerf_, "enable_print_perf", "whether enable print perf", false);
+    AddFlag(&Flags::enableProxyPerfMonitor_, "enable_proxy_perf_monitor",
+            "enable periodic create path and litebus actor perf monitor summaries", false);
     AddFlag(&Flags::enableMetaStore_, "enable_meta_store", "for meta store enable", false);
     AddFlag(&Flags::metaStoreMode_, "meta_store_mode", "meta-store mode, eg. local", "local");
     AddFlag(&Flags::forwardCompatibility_, "forward_compatibility", "for forward compatible(eg.async function)", false);

@@ -529,7 +529,7 @@ Status ResourceViewActor::AddInstances(const std::map<std::string, InstanceAlloc
     }
 
     ASSERT_IF_NULL(view_);
-    YRLOG_INFO("add instances to resource view, instances size = {}.", insts.size());
+    YRLOG_DEBUG("add instances to resource view, instances size = {}.", insts.size());
     if (!insts.empty()) {
         view_->set_revision(view_->revision() + 1);
     }
@@ -1180,7 +1180,7 @@ void ResourceViewActor::UpdateResourceUnitDynamic(const std::shared_ptr<Resource
         (void)resource;
         capacityChange.add_removedresourcenames(resourceName);
     }
-    YRLOG_DEBUG("for test: Unit({}) delta:{}", value->id(), delta->ShortDebugString());
+    YRLOG_DEBUG("for test: Unit({}) delta applied", value->id());
 
     (*view_->mutable_capacity()) = view_->capacity() + *delta;
 
@@ -1791,7 +1791,7 @@ void ResourceViewActor::ApplyReportedCapacityChange(ResourceUnit &agentResourceU
     }
 
     const auto &delta = capacityChange.delta();
-    YRLOG_DEBUG("for test: Unit({}) delta:{}", agentResourceUnit.id(), delta.ShortDebugString());
+    YRLOG_DEBUG("for test: Unit({}) delta applied", agentResourceUnit.id());
     (*agentResourceUnit.mutable_capacity()) = agentResourceUnit.capacity() + delta;
     (*agentResourceUnit.mutable_allocatable()) = agentResourceUnit.allocatable() + delta;
     (*view_->mutable_capacity()) = view_->capacity() + delta;

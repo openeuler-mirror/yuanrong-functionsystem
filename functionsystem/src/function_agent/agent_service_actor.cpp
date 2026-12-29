@@ -185,9 +185,8 @@ void AgentServiceActor::DeployInstance(const litebus::AID &from, std::string &&n
                     deployInstanceRequest->requestid(), deployInstanceRequest->instanceid());
         return;
     }
-    YRLOG_DEBUG("{}|{}|DeployInstance request for instance({}): {}", deployInstanceRequest->traceid(),
-                deployInstanceRequest->requestid(), deployInstanceRequest->instanceid(),
-                deployInstanceRequest->ShortDebugString());
+    YRLOG_DEBUG("{}|{}|DeployInstance request for instance({})", deployInstanceRequest->traceid(),
+                deployInstanceRequest->requestid(), deployInstanceRequest->instanceid());
     const std::string &requestID = deployInstanceRequest->requestid();
     if (!RejectReservedResumeIdentityFromUntrustedSender(
             *deployInstanceRequest, from, localSchedFuncAgentMgrAID_)) {
@@ -333,7 +332,12 @@ void AgentServiceActor::DownloadCodeAndStartRuntime(
         DeployResult result;
         result.status = Status::OK();
         StopCodeDownloadSpan(req, result);
-        PrepareEnv(req).OnComplete(
+        auto prepareEnvFuture = PrepareEnv(req);
+        if (!prepareEnvFuture.IsInit()) {
+            (void)StartRuntime(req, prepareEnvFuture);
+            return;
+        }
+        prepareEnvFuture.OnComplete(
             litebus::Defer(GetAID(), &AgentServiceActor::StartRuntime, req, std::placeholders::_1));
         return;
     }
@@ -1361,8 +1365,8 @@ Status AgentServiceActor::StartRuntime(const DeployInstanceRequest &request,
     auto startInstanceRequest = std::make_unique<messages::StartInstanceRequest>();
     const auto resumeTrust =
         function_agent::SetStartRuntimeInstanceRequestConfig(startInstanceRequest, request, agentID_);
-    YRLOG_DEBUG("{}|{}|StartRuntime request for instance({}): {}", request->traceid(), request->requestid(),
-                request->instanceid(), startInstanceRequest->ShortDebugString());
+    YRLOG_DEBUG("{}|{}|StartRuntime request for instance({})", request->traceid(), request->requestid(),
+                request->instanceid());
     if (request->funcdeployspec().storagetype() == COPY_STORAGE_TYPE) {
         startInstanceRequest->mutable_runtimeinstanceinfo()->mutable_deploymentconfig()->set_deploydir(
             deployers_[COPY_STORAGE_TYPE]->GetDestination("", "", request->funcdeployspec().deploydir()));

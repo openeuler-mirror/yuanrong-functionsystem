@@ -149,7 +149,7 @@ std::string GetDeployDir()
     if (currentDirOption.IsSome()) {
         return currentDirOption.Get();
     } else {
-        YRLOG_WARN("env of DEPLOY_DIR is empty");
+        YRLOG_DEBUG("env of DEPLOY_DIR is empty");
         return DEPLOY_DIR;
     }
 }

@@ -60,16 +60,16 @@ void MetricsClient::CreateInstanceMetrics(const litebus::Future<::messages::Star
     for (auto resource : resources) {
         if (resource.first == resource_view::CPU_RESOURCE_NAME) {
             cpuLimit = resource.second.mutable_scalar()->value();
-            YRLOG_INFO("{}|Read cpu limit: {}", request->runtimeinstanceinfo().requestid(), std::to_string(cpuLimit));
+            YRLOG_DEBUG("{}|Read cpu limit: {}", request->runtimeinstanceinfo().requestid(), std::to_string(cpuLimit));
         } else if (resource.first == resource_view::MEMORY_RESOURCE_NAME) {
             memLimit = resource.second.mutable_scalar()->value();
-            YRLOG_INFO("{}|Read memory limit: {}", request->runtimeinstanceinfo().requestid(),
+            YRLOG_DEBUG("{}|Read memory limit: {}", request->runtimeinstanceinfo().requestid(),
                        std::to_string(memLimit));
         }
     }
     instanceInfo.set_address(response.Get().startruntimeinstanceresponse().address());
     pid_t pid = static_cast<pid_t>(response.Get().startruntimeinstanceresponse().pid());
-    YRLOG_INFO("{}|create instance metrics, pid: {}", request->runtimeinstanceinfo().requestid(), std::to_string(pid));
+    YRLOG_DEBUG("{}|create instance metrics, pid: {}", request->runtimeinstanceinfo().requestid(), std::to_string(pid));
     (void)litebus::Async(actor_->GetAID(), &MetricsActor::AddInstance, instanceInfo, pid, cpuLimit, memLimit);
 }
 

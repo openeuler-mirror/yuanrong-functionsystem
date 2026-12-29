@@ -17,6 +17,8 @@
 #ifndef LITEBUS_MESSAGE_HPP
 #define LITEBUS_MESSAGE_HPP
 
+#include <cstdint>
+
 #include "actor/aid.hpp"
 #include "ssl/sensitive_value.hpp"
 
@@ -118,6 +120,7 @@ public:
     std::string name;  // from user
     std::string body;  // from user
     Type type;
+    uint64_t enqueueTimeUs = 0;
 
     std::shared_ptr<std::string> accessKey;
     std::shared_ptr<SensitiveValue> secretKey;

@@ -36,8 +36,10 @@ schedule_framework::NodeScore DefaultScorer::Score(const std::shared_ptr<schedul
 {
     auto available = resourceUnit.allocatable();
     const auto preContext = std::dynamic_pointer_cast<schedule_framework::PreAllocatedContext>(ctx);
-    if (auto iter(preContext->allocated.find(resourceUnit.id())); iter != preContext->allocated.end()) {
-        available = resourceUnit.allocatable() - iter->second.resource;
+    if (preContext != nullptr) {
+        if (auto iter(preContext->allocated.find(resourceUnit.id())); iter != preContext->allocated.end()) {
+            available = resourceUnit.allocatable() - iter->second.resource;
+        }
     }
 
     const auto &required = instance.resources().resources();

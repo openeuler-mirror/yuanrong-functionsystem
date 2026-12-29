@@ -16,6 +16,10 @@
 
 #include "actor/actor.hpp"
 
+#include <chrono>
+
+#include "actor/actorperf.hpp"
+
 #include "actor/actormgr.hpp"
 #include "actor/actorpolicyinterface.hpp"
 #include "actor/buslog.hpp"
@@ -24,6 +28,15 @@
 #include "utils/time_util.hpp"
 
 namespace litebus {
+namespace {
+uint64_t SteadyNowUs()
+{
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch())
+            .count());
+}
+}  // namespace
+
 const int32_t SIGNATURE_LENGTH = 3;
 
 const int32_t ACCESS_KEY_INDEX = 1;
@@ -105,6 +118,9 @@ void ActorBase::HandlekMsg(std::unique_ptr<MessageBase> &msg)
 int ActorBase::EnqueMessage(std::unique_ptr<MessageBase> msg)
 {
     BUSLOG_DEBUG("enqueue message, actor={},msg={}", id.Name(), msg->Name());
+    if (ActorPerfMonitor::Enabled()) {
+        msg->enqueueTimeUs = SteadyNowUs();
+    }
     return actorThread->EnqueMessage(msg);
 }
 
@@ -123,10 +139,21 @@ void ActorBase::Run()
         if (msgs == nullptr) {
             return;
         }
-        for (auto it = msgs->begin(); it != msgs->end(); ++it) {
+        const size_t batchSize = msgs->size();
+        size_t batchIndex = 0;
+        for (auto it = msgs->begin(); it != msgs->end(); ++it, ++batchIndex) {
             std::unique_ptr<MessageBase> &msg = *it;
             if (msg == nullptr) {
                 continue;
+            }
+            const bool perfEnabled = ActorPerfMonitor::Enabled();
+            const uint64_t dequeuedUs = perfEnabled ? SteadyNowUs() : 0;
+            const uint64_t waitUs = (perfEnabled && msg->enqueueTimeUs > 0 && dequeuedUs >= msg->enqueueTimeUs)
+                                        ? (dequeuedUs - msg->enqueueTimeUs)
+                                        : 0;
+            std::string msgName;
+            if (perfEnabled) {
+                msgName = msg->Name();
             }
             BUSLOG_DEBUG("dequeue message, actor={},msg={}", id.Name(), msg->Name());
             AddMsgRecord(msg->Name());
@@ -159,6 +186,12 @@ void ActorBase::Run()
                     this->Exited(msg->From());
                     break;
                 }
+            }
+            if (perfEnabled) {
+                const uint64_t finishedUs = SteadyNowUs();
+                const size_t remaining = batchIndex + 1 < batchSize ? batchSize - batchIndex - 1 : 0;
+                const size_t depth = actorThread->GetMailboxDepth() + remaining;
+                ActorPerfMonitor::Record(id.Name(), msgName, waitUs, finishedUs - dequeuedUs, depth);
             }
         }
         msgs->clear();

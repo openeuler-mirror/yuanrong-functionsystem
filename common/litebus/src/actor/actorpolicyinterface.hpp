@@ -46,6 +46,16 @@ public:
 
 protected:
     void SetRunningStatus(bool startRun);
+    size_t GetMailboxDepth() const
+    {
+        std::lock_guard<std::mutex> lock(mailboxLock);
+        return enqueMailbox == nullptr ? 0 : enqueMailbox->size();
+    }
+    int GetMsgCount() const
+    {
+        std::lock_guard<std::mutex> lock(mailboxLock);
+        return msgCount;
+    }
     virtual void Terminate(const ActorBase *actor) = 0;
     virtual int EnqueMessage(std::unique_ptr<MessageBase> &msg) = 0;
     virtual std::list<std::unique_ptr<MessageBase>> *GetMsgs() = 0;
@@ -56,7 +66,7 @@ protected:
 
     int msgCount = 0;
     bool start = false;
-    std::mutex mailboxLock;
+    mutable std::mutex mailboxLock;
 
 private:
     friend class ActorBase;

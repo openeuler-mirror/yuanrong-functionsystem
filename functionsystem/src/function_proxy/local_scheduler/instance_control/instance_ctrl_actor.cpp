@@ -29,6 +29,7 @@
 #include "common/create_agent_decision/create_agent_decision.h"
 #include "common/logs/logging.h"
 #include "common/metadata/metadata.h"
+#include "common/perf/proxy_perf_monitor.h"
 #include "common/metrics/metrics_adapter.h"
 #include "common/posix_client/control_plane_client/control_interface_posix_client.h"
 #include "common/posix_service/posix_service.h"
@@ -1380,8 +1381,10 @@ void InstanceCtrlActor::PutFailedInstanceStatusByAgentId(const std::string &func
 litebus::Future<litebus::Option<FunctionMeta>> InstanceCtrlActor::GetFuncMeta(const std::string &funcKey)
 {
     if (auto iter = funcMetaMap_.find(funcKey); iter != funcMetaMap_.end()) {
+        ProxyPerfMonitor::Increment("funcmeta_cache_hit");
         return iter->second;
     }
+    ProxyPerfMonitor::Increment("funcmeta_cache_miss");
     return observer_->GetFuncMeta(funcKey).Then(
         [funcKey, aid(GetAID())](const litebus::Option<FunctionMeta> &option) ->
             litebus::Future<litebus::Option<FunctionMeta>> {
@@ -2057,6 +2060,8 @@ litebus::Future<ScheduleResponse> InstanceCtrlActor::Schedule(
     const std::shared_ptr<messages::ScheduleRequest> &scheduleReq,
     const std::shared_ptr<litebus::Promise<ScheduleResponse>> &runtimePromise)
 {
+    ProxyPerfMonitor::EnsureCreate(scheduleReq->requestid());
+    ProxyPerfMonitor::Mark(scheduleReq->requestid(), ProxyPerfMonitor::CreateStage::kScheduleEnter);
     if (!scheduleReq->instance().parentid().empty() &&
         scheduleReq->instance().instancestatus().code() == static_cast<int32_t>(InstanceState::NEW)) {
         auto stateMachine = instanceControlView_->GetInstance(scheduleReq->instance().parentid());
@@ -2130,6 +2135,7 @@ litebus::Future<ScheduleResponse> InstanceCtrlActor::ContinueSchedule(
     const std::shared_ptr<litebus::Promise<ScheduleResponse>> &runtimePromise)
 {
     ASSERT_IF_NULL(observer_);
+    ProxyPerfMonitor::Mark(scheduleReq->requestid(), ProxyPerfMonitor::CreateStage::kContinueSchedule);
     YRLOG_INFO("{}|{}|receive a schedule request, instance version({})", scheduleReq->traceid(),
                scheduleReq->requestid(), scheduleReq->instance().version());
     if (isAbnormal_) {
@@ -2138,8 +2144,14 @@ litebus::Future<ScheduleResponse> InstanceCtrlActor::ContinueSchedule(
         return GenScheduleResponse(StatusCode::ERR_LOCAL_SCHEDULER_ABNORMAL, "local is already abnormal", *scheduleReq);
     }
     // Check whether the function meta information corresponding to requestID exists.
-    return GetFuncMeta(scheduleReq->instance().function())
-        .Then(litebus::Defer(GetAID(), &InstanceCtrlActor::DoAuthorizeCreate, _1, scheduleReq, runtimePromise));
+    const auto &function = scheduleReq->instance().function();
+    const bool metaCached = funcMetaMap_.find(function) != funcMetaMap_.end();
+    auto metaFuture = GetFuncMeta(function);
+    if (metaCached && metaFuture.IsOK()) {
+        return DoAuthorizeCreate(metaFuture.Get(), scheduleReq, runtimePromise);
+    }
+    return metaFuture.Then(
+        litebus::Defer(GetAID(), &InstanceCtrlActor::DoAuthorizeCreate, _1, scheduleReq, runtimePromise));
 }
 
 litebus::Future<ScheduleResponse> InstanceCtrlActor::ResolveAgentCreateOwner(
@@ -2404,25 +2416,25 @@ void InstanceCtrlActor::EraseTenantFromScheduleAffinity(const std::shared_ptr<me
 {
     auto &resourceAffinity =
         *scheduleReq->mutable_instance()->mutable_scheduleoption()->mutable_affinity()->mutable_resource();
-    YRLOG_DEBUG("before Inner erase tenant from resource affinity: {}", resourceAffinity.ShortDebugString());
+    YRLOG_DEBUG("before Inner erase tenant from resource affinity, request({})", scheduleReq->requestid());
     if (resourceAffinity.has_requiredantiaffinity()) {
         EraseLabelFromSelector(*resourceAffinity.mutable_requiredantiaffinity(), key);
     }
     if (resourceAffinity.has_preferredaffinity()) {
         EraseLabelFromSelector(*resourceAffinity.mutable_preferredaffinity(), key);
     }
-    YRLOG_DEBUG("after Inner erase tenant from resource affinity: {}", resourceAffinity.ShortDebugString());
+    YRLOG_DEBUG("after Inner erase tenant from resource affinity, request({})", scheduleReq->requestid());
 
     auto &instanceAffinity =
         *scheduleReq->mutable_instance()->mutable_scheduleoption()->mutable_affinity()->mutable_instance();
-    YRLOG_DEBUG("before Inner erase tenant from instance affinity: {}", instanceAffinity.ShortDebugString());
+    YRLOG_DEBUG("before Inner erase tenant from instance affinity, request({})", scheduleReq->requestid());
     if (instanceAffinity.has_requiredantiaffinity()) {
         EraseLabelFromSelector(*instanceAffinity.mutable_requiredantiaffinity(), key);
     }
     if (instanceAffinity.has_preferredaffinity()) {
         EraseLabelFromSelector(*instanceAffinity.mutable_preferredaffinity(), key);
     }
-    YRLOG_DEBUG("after Inner erase tenant from instance affinity: {}", instanceAffinity.ShortDebugString());
+    YRLOG_DEBUG("after Inner erase tenant from instance affinity, request({})", scheduleReq->requestid());
 }
 
 void InstanceCtrlActor::SetTenantAffinityOpt(const std::shared_ptr<messages::ScheduleRequest> &scheduleReq)
@@ -2435,8 +2447,7 @@ void InstanceCtrlActor::SetTenantAffinityOpt(const std::shared_ptr<messages::Sch
 
     EraseTenantFromScheduleAffinity(scheduleReq, TENANT_ID);
     AddTenantToScheduleAffinity(scheduleReq, tenantID);
-    YRLOG_DEBUG("after AddTenantToScheduleAffinity inner tenant Affinity: {}",
-                scheduleReq->instance().scheduleoption().affinity().inner().tenant().ShortDebugString());
+    YRLOG_DEBUG("after AddTenantToScheduleAffinity, request({})", scheduleReq->requestid());
 }
 
 Status InstanceCtrlActor::VerifyAffinityWithoutTenantKey(const std::shared_ptr<messages::ScheduleRequest> &scheduleReq,
@@ -2546,8 +2557,7 @@ messages::ScheduleResponse InstanceCtrlActor::PrepareCreateInstance(
             scheduleReq->instance().scheduleoption().schedpolicyname() != MONOPOLY_SCHEDULE) {
             // Set tenant affinity scheduling labels after setting the tenant ID.
             SetTenantAffinityOpt(scheduleReq);
-            YRLOG_DEBUG("{}|after SetTenantAffinityOpt, scheduleReq:{}", scheduleReq->requestid(),
-                        scheduleReq->ShortDebugString());
+            YRLOG_DEBUG("{}|after SetTenantAffinityOpt", scheduleReq->requestid());
         }
     }
 
@@ -2568,6 +2578,7 @@ litebus::Future<ScheduleResponse> InstanceCtrlActor::DoCreateInstance(
 {
     const std::string traceID = scheduleReq->traceid();
     const std::string requestID = scheduleReq->requestid();
+    ProxyPerfMonitor::Mark(requestID, ProxyPerfMonitor::CreateStage::kCreateInstanceEnter);
     if (authorizeStatus.IsError()) {
         YRLOG_ERROR("{}|{}|pre-create validation failed, code({}), message({}).", traceID, requestID,
                     fmt::underlying(authorizeStatus.StatusCode()), authorizeStatus.RawMessage());
@@ -2830,9 +2841,14 @@ litebus::Future<ScheduleResponse> InstanceCtrlActor::CheckGeneratedInstanceID(
         SetGracefulShutdownTime(scheduleReq);
         transContext.scheduleReq = scheduleReq;
 
-        return TransInstanceState(stateMachine, transContext)
-            .Then(litebus::Defer(GetAID(), &InstanceCtrlActor::DoDispatchSchedule, scheduleReq, runtimePromise, _1,
-                                 std::shared_ptr<const resume_identity::TrustedResumeIdentity>{}));
+        auto transFuture = TransInstanceState(stateMachine, transContext);
+        if (transFuture.IsOK()) {
+            return DoDispatchSchedule(scheduleReq, runtimePromise, transFuture.Get(),
+                                      std::shared_ptr<const resume_identity::TrustedResumeIdentity>{});
+        }
+        return transFuture.Then(litebus::Defer(GetAID(), &InstanceCtrlActor::DoDispatchSchedule, scheduleReq,
+                                               runtimePromise, _1,
+                                               std::shared_ptr<const resume_identity::TrustedResumeIdentity>{}));
     }
     // For repeated requests, the generated instance ID is returned and subsequent instance status change events are
     // subscribed.
@@ -2919,6 +2935,7 @@ litebus::Future<ScheduleResponse> InstanceCtrlActor::DoDispatchSchedule(
     const std::shared_ptr<litebus::Promise<ScheduleResponse>> &runtimePromise, const TransitionResult &result,
     const std::shared_ptr<const resume_identity::TrustedResumeIdentity> &trustedResumeIdentity)
 {
+    ProxyPerfMonitor::Mark(scheduleReq->requestid(), ProxyPerfMonitor::CreateStage::kDispatchScheduleEnter);
     ASSERT_IF_NULL(instanceControlView_);
     auto stateMachine = instanceControlView_->GetInstance(scheduleReq->instance().instanceid());
     if (stateMachine == nullptr) {
@@ -3006,6 +3023,7 @@ litebus::Future<messages::ScheduleResponse> InstanceCtrlActor::TryDispatchOnLoca
     const InstanceState &prevState, const std::shared_ptr<InstanceStateMachine> &stateMachineRef,
     const std::shared_ptr<const resume_identity::TrustedResumeIdentity> &trustedResumeIdentity)
 {
+    ProxyPerfMonitor::Mark(scheduleReq->requestid(), ProxyPerfMonitor::CreateStage::kTryDispatchEnter);
     if (status.IsError()) {
         YRLOG_WARN("{}|{}|failed to allocated instance({}) on ({}). retry to schedule decision",
                    scheduleReq->traceid(), scheduleReq->requestid(), scheduleReq->instance().instanceid(), result.id);
@@ -3064,11 +3082,19 @@ litebus::Future<messages::ScheduleResponse> InstanceCtrlActor::TryDispatchOnLoca
             return snapCtrl->SnapStart(scheduleResp, scheduleReq, result, transResult.Get());
         });
     } else {
-        TransInstanceState(stateMachineRef, transContext)
-            .Then(litebus::Defer(GetAID(), &InstanceCtrlActor::OnTryDispatchOnLocal,
-                                 scheduleResp, scheduleReq, result, _1))
-            .Then(litebus::Defer(GetAID(), &InstanceCtrlActor::DeployInstance, scheduleReq, 0, _1, false))
-            .OnComplete(litebus::Defer(GetAID(), &InstanceCtrlActor::ScheduleEnd, _1, scheduleReq));
+        auto transFuture = TransInstanceState(stateMachineRef, transContext);
+        if (transFuture.IsOK()) {
+            auto transResult = OnTryDispatchOnLocal(scheduleResp, scheduleReq, result, transFuture.Get());
+            auto deployFuture = DeployInstance(scheduleReq, 0, transResult, false);
+            deployFuture.OnComplete(
+                litebus::Defer(GetAID(), &InstanceCtrlActor::ScheduleEnd, std::placeholders::_1, scheduleReq));
+        } else {
+            transFuture
+                .Then(litebus::Defer(GetAID(), &InstanceCtrlActor::OnTryDispatchOnLocal,
+                                     scheduleResp, scheduleReq, result, _1))
+                .Then(litebus::Defer(GetAID(), &InstanceCtrlActor::DeployInstance, scheduleReq, 0, _1, false))
+                .OnComplete(litebus::Defer(GetAID(), &InstanceCtrlActor::ScheduleEnd, _1, scheduleReq));
+        }
     }
     return scheduleResp->GetFuture();
 }
@@ -3285,6 +3311,7 @@ litebus::Future<messages::ScheduleResponse> InstanceCtrlActor::ConfirmScheduleDe
     const std::shared_ptr<ScheduleRequest> &scheduleReq, const ScheduleResult &result, const InstanceState &prevState,
     const std::shared_ptr<const resume_identity::TrustedResumeIdentity> &trustedResumeIdentity)
 {
+    ProxyPerfMonitor::Mark(scheduleReq->requestid(), ProxyPerfMonitor::CreateStage::kConfirmEnter);
     ASSERT_IF_NULL(instanceControlView_);
     auto stateMachineRef = instanceControlView_->GetInstance(scheduleReq->instance().instanceid());
     if (stateMachineRef == nullptr) {
@@ -3673,6 +3700,7 @@ litebus::Future<Status> InstanceCtrlActor::DeployInstance(const std::shared_ptr<
                                                           bool isRecovering)
 {
     auto requestID = request->requestid();
+    ProxyPerfMonitor::Mark(requestID, ProxyPerfMonitor::CreateStage::kDeployEnter);
     trace::TraceManager::SpanParam param;
     param.spanName = trace::SpanName::K_DEPLOY_INSTANCE;
     param.spanKey = requestID;
@@ -3777,6 +3805,7 @@ litebus::Future<Status> InstanceCtrlActor::UpdateInstance(const DeployInstanceRe
                                                           const std::shared_ptr<ScheduleRequest> &request,
                                                           uint32_t retriedTimes, bool isRecovering)
 {
+    ProxyPerfMonitor::Mark(request->requestid(), ProxyPerfMonitor::CreateStage::kDeployDone);
     ASSERT_IF_NULL(instanceControlView_);
     auto stateMachine = instanceControlView_->GetInstance(request->instance().instanceid());
     if (stateMachine == nullptr) {
@@ -3928,7 +3957,7 @@ litebus::Future<Status> InstanceCtrlActor::OnAppDriverDeployed(
 void InstanceCtrlActor::SetBillingMetrics(const std::shared_ptr<ScheduleRequest> &request,
                                           const DeployInstanceResponse &response)
 {
-    YRLOG_INFO("set billing cpu type: {} of function: {}", response.cputype(), request->instance().function());
+    YRLOG_DEBUG("set billing cpu type: {} of function: {}", response.cputype(), request->instance().function());
     metrics::MetricsAdapter::GetInstance().GetMetricsContext().SetBillingCpuType(request->instance().instanceid(),
                                                                                  response.cputype());
     std::vector<std::string> labels;
@@ -3997,6 +4026,7 @@ litebus::Future<Status> InstanceCtrlActor::CheckReadiness(
     const std::shared_ptr<ControlInterfacePosixClient> &instanceClient, const std::shared_ptr<ScheduleRequest> &request,
     uint32_t retriedTimes, bool isRecovering)
 {
+    ProxyPerfMonitor::Mark(request->requestid(), ProxyPerfMonitor::CreateStage::kReadinessEnter);
     // todo(lwy_robb): to use traceID
     trace::TraceManager::GetInstance().StopSpan(trace::SpanName::K_WAIT_CONNECTION, request->requestid());
     auto stateMachine = instanceControlView_->GetInstance(request->instance().instanceid());
@@ -4035,6 +4065,7 @@ litebus::Future<Status> InstanceCtrlActor::CheckReadiness(
         }
         YRLOG_INFO("{}|{}|readiness is valid, init instance({}) runtime.", request->traceid(), request->requestid(),
                    request->instance().instanceid());
+        ProxyPerfMonitor::Mark(request->requestid(), ProxyPerfMonitor::CreateStage::kReadinessDone);
         auto future = litebus::Async(aid, &InstanceCtrlActor::SendInitRuntime, instanceClient, request);
         promise->Associate(future);
     });
@@ -4156,7 +4187,8 @@ bool IsDebugInstance(const std::shared_ptr<ScheduleRequest> &request)
 litebus::Future<Status> InstanceCtrlActor::SendInitRuntime(
     const std::shared_ptr<ControlInterfacePosixClient> &instanceClient, const std::shared_ptr<ScheduleRequest> &request)
 {
-    YRLOG_INFO("{}|{}|begin init call of instance({})", request->traceid(), request->requestid(),
+    ProxyPerfMonitor::Mark(request->requestid(), ProxyPerfMonitor::CreateStage::kInitRuntimeEnter);
+    YRLOG_DEBUG("{}|{}|begin init call of instance({})", request->traceid(), request->requestid(),
                request->instance().instanceid());
     litebus::Promise<Status> instanceStatusPromise;
     instanceStatusPromises_[request->instance().instanceid()] = instanceStatusPromise;
@@ -4174,10 +4206,10 @@ litebus::Future<Status> InstanceCtrlActor::SendInitRuntime(
     // not a debug instance, should maintain heartbeat
     if (!IsDebugInstance(request)) {
         // Send heartbeat to runtime after the connection between LocalScheduler and Runtime is established.
-        YRLOG_INFO("{}|{}|begin heartbeat of instance({})", request->traceid(), request->requestid(),
-                   request->instance().instanceid());
-        (void)litebus::Async(GetAID(), &InstanceCtrlActor::StartHeartbeat, request->instance().instanceid(), 0,
-                             request->instance().runtimeid(), StatusCode::SUCCESS);
+        YRLOG_DEBUG("{}|{}|begin heartbeat of instance({})", request->traceid(), request->requestid(),
+                    request->instance().instanceid());
+        StartHeartbeat(request->instance().instanceid(), 0, request->instance().runtimeid(),
+                       StatusCode::SUCCESS);
     }
 
     (void)concernedInstance_.insert(request->instance().instanceid());
@@ -4207,6 +4239,7 @@ litebus::Future<Status> InstanceCtrlActor::SendInitCall(
     const std::shared_ptr<InstanceStateMachine> &stateMachine,
     const std::shared_ptr<runtime_service::CallRequest> &callRequest)
 {
+    ProxyPerfMonitor::Mark(request->requestid(), ProxyPerfMonitor::CreateStage::kInitCallSend);
     if (syncCreateCallResultPromises_.find(request->instance().instanceid()) == syncCreateCallResultPromises_.end()) {
         auto createCallResultPromise =
             std::make_shared<litebus::Promise<std::shared_ptr<functionsystem::CallResult>>>();
@@ -4240,6 +4273,7 @@ litebus::Future<Status> InstanceCtrlActor::SyncCreateResult(
     const litebus::Future<std::shared_ptr<functionsystem::CallResult>> &resultFuture,
     const std::shared_ptr<ScheduleRequest> &request)
 {
+    ProxyPerfMonitor::Mark(request->requestid(), ProxyPerfMonitor::CreateStage::kInitCallAck);
     auto callResponse = callFuture.Get();
     if (callResponse.code() != common::ERR_NONE) {
         YRLOG_ERROR("{}|{}|failed to init runtime, code({}), message({})", request->traceid(), request->requestid(),
@@ -4373,6 +4407,8 @@ litebus::Future<CallResultAck> InstanceCtrlActor::SendCallResult(
     const std::shared_ptr<functionsystem::CallResult> &callResult)
 {
     auto requestID(callResult->requestid());
+    ProxyPerfMonitor::Mark(requestID, ProxyPerfMonitor::CreateStage::kReadyNotify);
+    ProxyPerfMonitor::FinishActorCreate(requestID, callResult->code() == common::ErrorCode::ERR_NONE);
     auto callback = TakeFrontendReadyCallback(srcInstance, callResult);
     if (callback != nullptr) {
         YRLOG_INFO("{}|{}| the frontend-created instance is ready. callback is performed. code:{} msg:{}",
@@ -6591,12 +6627,31 @@ litebus::Future<messages::ScheduleResponse> InstanceCtrlActor::DoAuthorizeCreate
     const litebus::Option<FunctionMeta> &functionMeta, const std::shared_ptr<messages::ScheduleRequest> &scheduleReq,
     const std::shared_ptr<litebus::Promise<messages::ScheduleResponse>> &runtimePromise)
 {
-    return ResolveReusableSnapshotForCreate(functionMeta, scheduleReq)
+    ProxyPerfMonitor::Mark(scheduleReq->requestid(), ProxyPerfMonitor::CreateStage::kAuthorizeEnter);
+    auto resolvedFuture = ResolveReusableSnapshotForCreate(functionMeta, scheduleReq);
+    if (resolvedFuture.IsOK()) {
+        auto authorizedFuture = AuthorizeResolvedReusableSnapshotCreate(resolvedFuture.Get(), functionMeta,
+                                                                          scheduleReq, runtimePromise);
+        if (authorizedFuture.IsOK()) {
+            auto affinityFuture = GetAffinity(authorizedFuture.Get(), scheduleReq);
+            if (affinityFuture.IsOK()) {
+                return DoCreateInstance(affinityFuture.Get(), functionMeta, scheduleReq, runtimePromise);
+            }
+            return affinityFuture.Then(litebus::Defer(GetAID(), &InstanceCtrlActor::DoCreateInstance,
+                                                       std::placeholders::_1, functionMeta, scheduleReq,
+                                                       runtimePromise));
+        }
+        return authorizedFuture
+            .Then(litebus::Defer(GetAID(), &InstanceCtrlActor::GetAffinity, std::placeholders::_1, scheduleReq))
+            .Then(litebus::Defer(GetAID(), &InstanceCtrlActor::DoCreateInstance, std::placeholders::_1,
+                                 functionMeta, scheduleReq, runtimePromise));
+    }
+    return resolvedFuture
         .Then(litebus::Defer(GetAID(), &InstanceCtrlActor::AuthorizeResolvedReusableSnapshotCreate,
                              std::placeholders::_1, functionMeta, scheduleReq, runtimePromise))
-        .Then(litebus::Defer(GetAID(), &InstanceCtrlActor::GetAffinity, _1, scheduleReq))
-        .Then(litebus::Defer(GetAID(), &InstanceCtrlActor::DoCreateInstance, _1, functionMeta, scheduleReq,
-                             runtimePromise));
+        .Then(litebus::Defer(GetAID(), &InstanceCtrlActor::GetAffinity, std::placeholders::_1, scheduleReq))
+        .Then(litebus::Defer(GetAID(), &InstanceCtrlActor::DoCreateInstance, std::placeholders::_1, functionMeta,
+                             scheduleReq, runtimePromise));
 }
 
 litebus::Future<Status> InstanceCtrlActor::ResolveReusableSnapshotForCreate(
@@ -7508,11 +7563,19 @@ litebus::Future<TransitionResult> InstanceCtrlActor::TransInstanceState(
             }
         }
     }
+    const auto perfRequestID = machine->GetRequestID();
+    const bool perfRunningTransition = context.newState == InstanceState::RUNNING;
+    if (perfRunningTransition) {
+        ProxyPerfMonitor::Mark(perfRequestID, ProxyPerfMonitor::CreateStage::kRunningTransitionStart);
+    }
     return machine->TransitionTo(context).Then(
         [machine, nodeID(nodeID_), context, isTraefikEnable(traefikRegistry_ != nullptr), idleMgr(idleMgr_),
-         aid(GetAID()), isResumeSnapshotCleanup, isResumeCommit,
-         isNetworkPolicyRefresh](const TransitionResult &result)
+         aid(GetAID()), isResumeSnapshotCleanup, isResumeCommit, isNetworkPolicyRefresh, perfRequestID,
+         perfRunningTransition](const TransitionResult &result)
             -> litebus::Future<TransitionResult> {
+            if (perfRunningTransition) {
+                ProxyPerfMonitor::Mark(perfRequestID, ProxyPerfMonitor::CreateStage::kRunningTransitionDone);
+            }
             // transition successful
             if (result.status.IsOk()) {
                 // if successfully, need to update state for observer and execute callback
@@ -8112,8 +8175,7 @@ Status InstanceCtrlActor::CheckParam(const Status &authorizeStatus,
             scheduleReq->instance().scheduleoption().schedpolicyname() != MONOPOLY_SCHEDULE) {
             // Set tenant affinity scheduling labels after setting the tenant ID.
             SetTenantAffinityOpt(scheduleReq);
-            YRLOG_DEBUG("{}|after SetTenantAffinityOpt, scheduleReq:{}", scheduleReq->requestid(),
-                        scheduleReq->ShortDebugString());
+            YRLOG_DEBUG("{}|after SetTenantAffinityOpt", scheduleReq->requestid());
         }
     }
     PrepareParam(funcMeta, scheduleReq);
@@ -8619,6 +8681,7 @@ bool InstanceCtrlActor::DoRateLimit(const std::shared_ptr<messages::ScheduleRequ
 litebus::Future<Status> InstanceCtrlActor::GetAffinity(
     const Status &authorizeStatus, const std::shared_ptr<messages::ScheduleRequest> &scheduleReq)
 {
+    ProxyPerfMonitor::Mark(scheduleReq->requestid(), ProxyPerfMonitor::CreateStage::kAffinityEnter);
     if (authorizeStatus.IsError()) {
         return authorizeStatus;
     }
@@ -8870,7 +8933,7 @@ CreateCallResultCallBack InstanceCtrlActor::RegisterCreateCallResultCallback(
     auto callback = [request, resolver, aid(GetAID())](
                         const std::shared_ptr<functionsystem::CallResult> &callResult) {
         // Always enter the actor mailbox before reading the control view or
-        // mutating resolver state.  Future completion threads never own this context.
+        // mutating resolver state. Future completion threads never own this context.
         return litebus::Async(aid, &InstanceCtrlActor::HandleCreateCallResult, request, resolver, callResult);
     };
     YRLOG_DEBUG("{}|{}|Register callResult callback for instance({})", request->traceid(), request->requestid(),
@@ -8943,6 +9006,7 @@ litebus::Future<CallResultAck> InstanceCtrlActor::HandleCreateCallResultForState
     const std::shared_ptr<InstanceStateMachine> &stateMachine,
     const std::shared_ptr<functionsystem::CallResult> &callResult)
 {
+    ProxyPerfMonitor::Mark(request->requestid(), ProxyPerfMonitor::CreateStage::kCallResultReceived);
     const auto &contenderSnapshot = resolver->Contender();
     callResult->mutable_runtimeinfo()->set_route(GetAID().Url());
     callResult->mutable_runtimeinfo()->set_proxyid(nodeID_);
@@ -8958,7 +9022,13 @@ litebus::Future<CallResultAck> InstanceCtrlActor::HandleCreateCallResultForState
 
     auto transContext = TransContext{ InstanceState::RUNNING, stateMachine->GetVersion(), "running" };
     transContext.scheduleReq = request;
-    return SendCheckpointReq(request)
+    auto checkpointFuture = SendCheckpointReq(request);
+    if (checkpointFuture.IsOK()) {
+        return TransInstanceState(stateMachine, transContext)
+            .Then(litebus::Defer(GetAID(), &InstanceCtrlActor::HandleCreateTransitionResult,
+                                 resolver, callResult, std::placeholders::_1));
+    }
+    return checkpointFuture
         .Then(litebus::Defer(GetAID(), &InstanceCtrlActor::TransInstanceState, stateMachine, transContext))
         .Then(litebus::Defer(GetAID(), &InstanceCtrlActor::HandleCreateTransitionResult,
                              resolver, callResult, std::placeholders::_1));

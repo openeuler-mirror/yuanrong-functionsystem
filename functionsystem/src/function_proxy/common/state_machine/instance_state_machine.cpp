@@ -162,7 +162,7 @@ static bool IsNetworkPolicyRefresh(const TransContext &context,
 
     bool needPersistentRoute = functionsystem::NeedUpdateRouteState(state, isMetaStoreEnable);
     if (IsLowReliabilityInstance(instanceInfo)) {
-        YRLOG_INFO("{}|Instance's reliability is low", instanceInfo.requestid());
+        YRLOG_DEBUG("{}|Instance's reliability is low", instanceInfo.requestid());
         if (IsForceLowReliabilityInstanceEnabled()
             && (state == InstanceState::SCHEDULING || state == InstanceState::CREATING)) {
             return PersistenceType::PERSISTENT_NOT;
@@ -377,7 +377,7 @@ litebus::Future<TransitionResult> InstanceStateMachine::TransitionTo(const Trans
         auto persistenceType = GetPersistenceType(instanceInfo, isMetaStoreEnable_);
         if (!context.persistence || persistenceType == PersistenceType::PERSISTENT_NOT) {
             if (context.persistence) {  // If expected, reduce the log printing.
-                YRLOG_INFO("{}|Persistence is not required because PERSISTENT_NOT", requestID);
+                YRLOG_DEBUG("{}|Persistence is not required because PERSISTENT_NOT", requestID);
             }
             if (context.scheduleReq != nullptr) {
                 instanceContext_->UpdateScheduleReq(std::make_shared<messages::ScheduleRequest>(*context.scheduleReq));
@@ -392,7 +392,7 @@ litebus::Future<TransitionResult> InstanceStateMachine::TransitionTo(const Trans
         UpdateInstanceVersion(context, instanceInfo);
         const bool lowReliability = IsLowReliabilityInstance(instanceInfo);
         if (lowReliability || context.newState == InstanceState::FATAL) {
-            YRLOG_WARN("{}|instance low reliability({}) or state({}) is fatal, rm the init args",
+            YRLOG_DEBUG("{}|instance low reliability({}) or state({}) is fatal, rm the init args",
                 instanceInfo.requestid(), lowReliability, static_cast<int32_t>(context.newState));
             instanceInfo.clear_args();
         }

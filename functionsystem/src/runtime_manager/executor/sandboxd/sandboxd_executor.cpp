@@ -684,8 +684,8 @@ litebus::Future<messages::StartInstanceResponse> SandboxdExecutor::StartInstance
     SandboxdStartContext context{request, cmdArgs, port, envs, cardIDs, guard, std::move(resumeIdentity)};
 
     YRLOG_INFO("{}|{}|StartInstance: route to {}",
-               info.traceid(), info.requestid(),
-               isWarmUp ? "WarmUp" : (IsRestoreRequest(info) ? "Restore" : "Normal"));
+                info.traceid(), info.requestid(),
+                isWarmUp ? "WarmUp" : (IsRestoreRequest(info) ? "Restore" : "Normal"));
 
     litebus::Future<messages::StartInstanceResponse> future;
     if (isWarmUp) {
@@ -1350,7 +1350,7 @@ litebus::Future<messages::StartInstanceResponse> SandboxdExecutor::OnStartDone(
     DoWaitWithRetry(sandboxID, runtimeID, 0);
     ReportMetrics(info.instanceid(), runtimeID, sandboxID, { "yr_app_instance_start_time", " start timestamp", "ms" });
     YRLOG_INFO("{}|{}|StartNormal success: instance({}) runtime({}) sandbox({})", info.traceid(), info.requestid(),
-               info.instanceid(), runtimeID, sandboxID);
+                info.instanceid(), runtimeID, sandboxID);
     return MakeSuccessStartResponse(request, sandboxID);
 }
 
@@ -2217,8 +2217,8 @@ litebus::Future<runtime::v1::StartResponse> SandboxdExecutor::DoStart(
     const std::shared_ptr<runtime::v1::StartRequest> &startReq)
 {
     ApplyRuntimeControlEnvironment(*startReq);
-    YRLOG_INFO("{}|{}|DoStart: {}", request->runtimeinstanceinfo().traceid(),
-               request->runtimeinstanceinfo().requestid(), startReq->ShortDebugString());
+    YRLOG_INFO("{}|{}|DoStart", request->runtimeinstanceinfo().traceid(),
+                request->runtimeinstanceinfo().requestid());
     ASSERT_IF_NULL(sandboxd_);
     auto resp = std::make_shared<runtime::v1::StartResponse>();
     return sandboxd_->CallAsyncX("Start", *startReq, resp.get(), &runtime::v1::SandboxService::Stub::AsyncStart)
