@@ -45,6 +45,7 @@ static const QueueStateTransition STATE_TRANSITIONS_MAP[] = {
 };
 
 const int64_t RESOURCE_IDLE_TIME = 30000;
+constexpr uint32_t MAX_SCHEDULE_BATCH_ITEMS = 16;
 
 ScheduleQueueActor::ScheduleQueueActor(const std::string &name)
     : ActorBase(name + SCHEDULE_QUEUE_ACTOR_NAME_POSTFIX)
@@ -246,8 +247,9 @@ void ScheduleQueueActor::RequestConsumer()
         return DoConsumeWithCurrentInfo();
     }
     ASSERT_IF_NULL(resourceView_);
-    (void)resourceView_->GetResourceInfo().OnComplete(
-        litebus::Defer(GetAID(), &ScheduleQueueActor::DoConsumeWithLatestInfo, std::placeholders::_1));
+    const bool includeInstances = scheduleStrategy_ != nullptr && scheduleStrategy_->NeedsResourceInstanceDetails();
+    (void)resourceView_->GetResourceInfoForSchedule(includeInstances)
+        .OnComplete(litebus::Defer(GetAID(), &ScheduleQueueActor::DoConsumeWithLatestInfo, std::placeholders::_1));
 }
 
 void ScheduleQueueActor::DoConsumeWithLatestInfo(
@@ -256,7 +258,7 @@ void ScheduleQueueActor::DoConsumeWithLatestInfo(
     YRLOG_DEBUG("Use the latest resourceview for scheduling");
     UpdateResourceInfo(resourceFuture);
     ASSERT_IF_NULL(scheduleStrategy_);
-    scheduleStrategy_->ConsumeRunningQueue();
+    scheduleStrategy_->ConsumeRunningQueue(MAX_SCHEDULE_BATCH_ITEMS);
 
     // After the current queue consumption is complete, a consumption is initiated asynchronously to prevent new
     // queue requests from using new scheduling contexts during the consumption period and reduce domain scheduling
@@ -278,7 +280,7 @@ void ScheduleQueueActor::DoConsumeWithCurrentInfo()
     }
 
     YRLOG_DEBUG("schedule queue is not empty. continue to consuming schedule request");
-    scheduleStrategy_->ConsumeRunningQueue();
+    scheduleStrategy_->ConsumeRunningQueue(MAX_SCHEDULE_BATCH_ITEMS);
 
     litebus::Async(GetAID(), &ScheduleQueueActor::DoConsumeWithCurrentInfo);
 }

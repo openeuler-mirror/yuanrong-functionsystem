@@ -47,6 +47,11 @@ public:
         preemptInstanceCallback_ = func;
     }
 
+    bool HasPreemptInstanceCallback() const
+    {
+        return static_cast<bool>(preemptInstanceCallback_);
+    }
+
     void SetEnablePrintResourceView(bool enablePrintResourceView)
     {
         enablePrintResourceView_ = enablePrintResourceView;

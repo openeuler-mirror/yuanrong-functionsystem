@@ -3529,6 +3529,36 @@ TEST_F(ResourceViewTest, SetBillingPodResourceInstance)
     EXPECT_NE(map.find(unit.id()), map.end());
 }
 
+TEST_F(ResourceViewTest, GetResourceInfoForScheduleInstanceFiltering)
+{
+    auto viewPtr = resource_view::ResourceView::CreateResourceView(LOCAL_RESOUCE_VIEW_ID, CHILD_PARAM);
+    auto unit = Get1DResourceUnit();
+    GenerateMinimumUnitBucketInfo(unit);
+    ASSERT_TRUE(viewPtr->AddResourceUnit(unit).Get().IsOk());
+    auto inst = Get1DInstance();
+    (*inst.mutable_schedulerchain()->Add()) = unit.id();
+    inst.set_unitid(unit.id());
+    std::map<std::string, resource_view::InstanceAllocatedInfo> instances;
+    instances.emplace(inst.instanceid(), resource_view::InstanceAllocatedInfo{ inst, nullptr });
+    ASSERT_TRUE(viewPtr->AddInstances(instances).Get().IsOk());
+
+    auto withInstances = viewPtr->GetResourceInfoForSchedule(true).Get();
+    EXPECT_EQ(withInstances.resourceUnit.id(), LOCAL_RESOUCE_VIEW_ID);
+    EXPECT_TRUE(withInstances.resourceUnit.instances().empty());
+    ASSERT_EQ(withInstances.resourceUnit.fragment().count(unit.id()), 1U);
+    EXPECT_EQ(withInstances.resourceUnit.fragment().at(unit.id()).instances().size(), 1U);
+    EXPECT_FALSE(withInstances.resourceUnit.allocatable().resources().empty());
+
+    auto withoutInstances = viewPtr->GetResourceInfoForSchedule(false).Get();
+    EXPECT_TRUE(withoutInstances.resourceUnit.instances().empty());
+    ASSERT_EQ(withoutInstances.resourceUnit.fragment().count(unit.id()), 1U);
+    EXPECT_TRUE(withoutInstances.resourceUnit.fragment().at(unit.id()).instances().empty());
+    EXPECT_EQ(withoutInstances.resourceUnit.capacity().SerializeAsString(),
+              withInstances.resourceUnit.capacity().SerializeAsString());
+    EXPECT_EQ(withoutInstances.resourceUnit.bucketindexs().size(),
+              withInstances.resourceUnit.bucketindexs().size());
+}
+
 TEST_F(ResourceViewTest, ValidateSchedulerLevel)
 {
     // 1.scheduler_level = Non-root domain

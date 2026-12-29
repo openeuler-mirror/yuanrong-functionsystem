@@ -1071,6 +1071,9 @@ private:
                                          const std::shared_ptr<InstanceStateMachine> &stateMachine,
                                          const std::shared_ptr<runtime_service::CallRequest> &callRequest);
 
+    litebus::Future<CallResultAck> InvokeCreateCallResultCallback(
+        const std::string &from, const std::shared_ptr<functionsystem::CallResult> &callResult);
+
     void SetGracefulShutdownTime(const std::shared_ptr<messages::ScheduleRequest> &scheduleReq);
 
     void SyncFailedInitResult(const std::string &instanceID, const common::ErrorCode &errCode, const std::string &msg);
@@ -1299,7 +1302,12 @@ private:
     // creates never populate this (no source=frontend marker).
     std::unordered_map<std::string, FrontendCreateFailureSnapshot> frontendCreateFailureSnapshots_;
 
+    struct DirectCreateCallResultContext {
+        std::shared_ptr<messages::ScheduleRequest> request;
+        std::shared_ptr<InstanceGenerationConflictResolver> resolver;
+    };
     std::unordered_map<std::string, CreateCallResultCallBack> createCallResultCallback_;
+    std::unordered_map<std::string, DirectCreateCallResultContext> directCreateCallResultContexts_;
     // Only these callbacks are allowed to consume the RUNNING fast-path.  Other
     // lifecycle callbacks retain the legacy direct-forward behavior.
     std::unordered_set<std::string> routeConflictCreateCallbackInstances_;
